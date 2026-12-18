@@ -6,6 +6,23 @@
 
 Lightweight, zero-dependency inline Git blame plugin for **Sublime Text 4** — inspect commit authorship, details, and collapsible commit diffs directly inside the editor without switching to an external Git client.
 
+## Screenshots
+
+### Inline Ghost Text
+Minimalist end-of-line annotation inheriting your global editor font and automatically preventing line wrap:
+
+![Inline Git Blame Ghost Text](docs/images/inline-blame.png)
+
+### Hover Detail Popup
+Hover or click the inline annotation to inspect commit details, copy hashes, or jump straight to diffs — all in one compact popup without scrollbars:
+
+![Commit Detail Hover Popup](docs/images/hover-popup.png)
+
+### Collapsible Commit Diff View
+Full untruncated commit message with changed files collapsed by default — click `[Expand]` or press `Enter` on any file to load its diff inline, or `[Open Tab]` for a dedicated tab:
+
+![Collapsible Commit Diff View](docs/images/commit-diff.png)
+
 ## Features
 
 - **Inline Ghost Text Annotation**: Displays commit author, timestamp, and short hash at the end of the active line (`Author, YYYY-MM-DD HH:MM:SS (short_hash)`), automatically inheriting your global editor `font_face` and `font_size`.

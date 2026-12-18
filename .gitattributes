@@ -7,4 +7,5 @@
 .github export-ignore
 .gitignore export-ignore
 CONTRIBUTING.md export-ignore
+docs export-ignore
 tests export-ignore
