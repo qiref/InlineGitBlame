@@ -1,8 +1,8 @@
 """Thread-safe bounded LRU + TTL cache."""
 
-from collections import OrderedDict
 import threading
 import time
+from collections import OrderedDict
 from typing import Any, Callable, Generic, Hashable, Optional, Tuple, TypeVar
 
 K = TypeVar("K", bound=Hashable)

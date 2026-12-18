@@ -125,27 +125,37 @@ class TestConfigAndFormatter(unittest.TestCase):
         em = 8.0
 
         # Plenty of room -> full text with normal padding
-        text, pad = fit_inline_text_to_width(full, avail_px=500.0, em_width=em, padding_left=24, fallback_short_hash="070d5968")
+        text, pad = fit_inline_text_to_width(
+            full, avail_px=500.0, em_width=em, padding_left=24, fallback_short_hash="070d5968"
+        )
         self.assertEqual(text, full)
         self.assertEqual(pad, 24)
 
         # Tight room -> clean truncation, no dangling '('
-        text, pad = fit_inline_text_to_width(full, avail_px=300.0, em_width=em, padding_left=24, fallback_short_hash="070d5968")
+        text, pad = fit_inline_text_to_width(
+            full, avail_px=300.0, em_width=em, padding_left=24, fallback_short_hash="070d5968"
+        )
         self.assertEqual(text, "janedoe, 2026-12-15 20:30:35...")
         self.assertEqual(pad, 10)
         self.assertLessEqual(pad + estimate_display_columns(text) * em * 1.06, 300.0)
 
         # Very narrow room -> compact short hash
-        text, pad = fit_inline_text_to_width(full, avail_px=90.0, em_width=em, padding_left=24, fallback_short_hash="070d5968")
+        text, pad = fit_inline_text_to_width(
+            full, avail_px=90.0, em_width=em, padding_left=24, fallback_short_hash="070d5968"
+        )
         self.assertEqual(text, "070d5968")
         self.assertEqual(pad, 10)
 
         # Tiny room -> ellipsis marker
-        text, pad = fit_inline_text_to_width(full, avail_px=40.0, em_width=em, padding_left=24, fallback_short_hash="070d5968")
+        text, pad = fit_inline_text_to_width(
+            full, avail_px=40.0, em_width=em, padding_left=24, fallback_short_hash="070d5968"
+        )
         self.assertEqual(text, "...")
 
         # Zero room -> None (status bar fallback)
-        text, _ = fit_inline_text_to_width(full, avail_px=10.0, em_width=em, padding_left=24, fallback_short_hash="070d5968")
+        text, _ = fit_inline_text_to_width(
+            full, avail_px=10.0, em_width=em, padding_left=24, fallback_short_hash="070d5968"
+        )
         self.assertIsNone(text)
 
     def test_truncate_commit_body_and_path(self):
@@ -204,7 +214,14 @@ class TestConfigAndFormatter(unittest.TestCase):
         for dirpath, dirnames, filenames in os.walk(pkg_root):
             dirnames[:] = [d for d in dirnames if d not in ("tests", "__pycache__")]
             for fname in filenames:
-                if fname.endswith((".py", ".sublime-settings", ".sublime-commands", ".sublime-menu", ".md")):
+                if fname.endswith((
+                    ".py",
+                    ".sublime-settings",
+                    ".sublime-commands",
+                    ".sublime-keymap",
+                    ".sublime-menu",
+                    ".md",
+                )):
                     full = os.path.join(dirpath, fname)
                     with open(full, "r", encoding="utf-8") as fh:
                         content = fh.read()

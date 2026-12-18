@@ -7,7 +7,7 @@ import subprocess
 import sys
 import threading
 import time
-from typing import Dict, List, Optional, Sequence, Tuple
+from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from .cache import TTLLRUCache
 from .models import BlameInfo, CommitDetail, DiffResult, FileChange
@@ -215,7 +215,7 @@ def get_repo_state_signature(git_dir: str) -> str:
         if head_content.startswith("ref:"):
             ref_name = head_content[4:].strip()
             sigs.append(ref_name)
-            ref_path = os.path.join(common_dir, ref_name)
+            ref_path = os.path.join(common_dir, *ref_name.split("/"))
             sigs.append(str(_stat_sig(ref_path)))
             try:
                 with open(ref_path, "r", encoding="utf-8", errors="replace") as ref_fh:
@@ -312,7 +312,7 @@ class GitClient:
             max_size=256,
             default_ttl=600.0,
         )
-        self._blame_cache: TTLLRUCache[Tuple, Optional[BlameInfo]] = TTLLRUCache(
+        self._blame_cache: TTLLRUCache[Tuple[Any, ...], Optional[BlameInfo]] = TTLLRUCache(
             max_size=1024,
             default_ttl=60.0,
         )
@@ -383,7 +383,10 @@ class GitClient:
         if sys.platform == "win32":
             kwargs["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
-        proc = subprocess.Popen(cmd, **kwargs)  # type: ignore[arg-type]
+        try:
+            proc = subprocess.Popen(cmd, **kwargs)  # type: ignore[arg-type]
+        except OSError as exc:
+            raise GitError("Failed to start git process: {}".format(exc))
         truncated = False
 
         if max_stdout_bytes is None:
@@ -449,6 +452,12 @@ class GitClient:
                 proc.wait()
                 raise GitError("Git command timed out after {:.1f}s".format(timeout))
         finally:
+            if proc.poll() is None:
+                try:
+                    proc.kill()
+                    proc.wait(timeout=0.5)
+                except Exception:
+                    pass
             try:
                 proc.stdout.close()
             except Exception:
@@ -889,7 +898,8 @@ class GitClient:
         missing: List[FileChange] = []
 
         for ch in files:
-            found, cached = self._patch_cache.lookup((norm_root, commit_hash, ch.path))
+            norm_path = _to_posix_path(ch.path)
+            found, cached = self._patch_cache.lookup((norm_root, commit_hash, norm_path))
             if found and isinstance(cached, str):
                 result[ch.path] = cached
             else:
@@ -901,12 +911,14 @@ class GitClient:
         path_args: List[str] = []
         seen_paths = set()
         for ch in missing:
-            if ch.old_path and ch.old_path not in seen_paths:
-                seen_paths.add(ch.old_path)
-                path_args.append(ch.old_path)
-            if ch.path not in seen_paths:
-                seen_paths.add(ch.path)
-                path_args.append(ch.path)
+            norm_old = _to_posix_path(ch.old_path) if ch.old_path else None
+            norm_path = _to_posix_path(ch.path)
+            if norm_old and norm_old not in seen_paths:
+                seen_paths.add(norm_old)
+                path_args.append(norm_old)
+            if norm_path not in seen_paths:
+                seen_paths.add(norm_path)
+                path_args.append(norm_path)
 
         args = [
             "show",
@@ -937,22 +949,18 @@ class GitClient:
         split_map = split_commit_patch_by_file(raw)
 
         for ch in missing:
-            patch = split_map.get(ch.path) or (split_map.get(ch.old_path) if ch.old_path else None)
+            norm_path = _to_posix_path(ch.path)
+            norm_old = _to_posix_path(ch.old_path) if ch.old_path else None
+            patch = split_map.get(norm_path) or (split_map.get(norm_old) if norm_old else None)
             if patch:
                 if not patch.endswith("\n"):
                     patch += "\n"
-                self._patch_cache.set((norm_root, commit_hash, ch.path), patch, ttl=600.0)
+                self._patch_cache.set((norm_root, commit_hash, norm_path), patch, ttl=600.0)
                 result[ch.path] = patch
-            else:
-                if truncated:
-                    result[ch.path] = (
-                        "# [InlineGitBlame] Diff omitted because bulk output exceeded max_diff_bytes.\n"
-                        "# Collapse and re-expand this file individually to load its patch.\n"
-                    )
-                else:
-                    empty_msg = "(No textual diff for this file)\n"
-                    self._patch_cache.set((norm_root, commit_hash, ch.path), empty_msg, ttl=600.0)
-                    result[ch.path] = empty_msg
+            elif not truncated:
+                empty_msg = "(No textual diff for this file)\n"
+                self._patch_cache.set((norm_root, commit_hash, norm_path), empty_msg, ttl=600.0)
+                result[ch.path] = empty_msg
 
         return result
 

@@ -194,13 +194,23 @@ class TestGitClientIntegration(unittest.TestCase):
 
     def test_diff_truncation_cap(self):
         self._write("big.txt", "\n".join("line {:04d} abcdefghij".format(i) for i in range(500)) + "\n")
-        _run_git(self.repo, "add", "big.txt")
+        self._write("second.txt", "second file content\n")
+        _run_git(self.repo, "add", "big.txt", "second.txt")
         _run_git(self.repo, "commit", "-m", "big file")
         h = _run_git(self.repo, "rev-parse", "HEAD")
 
         res = self.client.get_commit_diff(self.repo, h, max_bytes=1024)
         self.assertTrue(res.truncated)
         self.assertIn("Diff truncated at 1024 bytes", res.content)
+
+        # Bulk patch fetch truncated at 1024 bytes omits second.txt instead of caching a fake patch
+        detail = self.client.get_commit_detail(self.repo, h)
+        bulk = self.client.get_commit_patches_bulk(self.repo, h, detail.files, max_bytes=1024)
+        self.assertIn("big.txt", bulk)
+        self.assertNotIn("second.txt", bulk)
+        # Fetching second.txt individually still loads its real patch
+        single = self.client.get_file_patch(self.repo, h, "second.txt")
+        self.assertIn("+second file content", single)
 
     def test_repo_signature_invalidates_after_new_commit(self):
         f1 = self._write("a.txt", "v1\n")

@@ -200,7 +200,7 @@ def _install_fake_sublime():
 
         def text_point(self, row, col):
             lines = self._content.splitlines(keepends=True)
-            offset = sum(len(l) for l in lines[:row])
+            offset = sum(len(line) for line in lines[:row])
             return min(len(self._content), offset + col)
 
         def line(self, pt):
@@ -542,7 +542,9 @@ class TestPluginLifecycle(unittest.TestCase):
     def test_hover_on_phantom_opens_popup_without_hijacking_code_hover(self):
         self.plugin.plugin_loaded()
         ps_key = self.plugin.PHANTOM_KEY
-        self.assertTrue(_wait_until(lambda: ps_key in self.view._phantom_sets and len(self.view._phantom_sets[ps_key].phantoms) == 1))
+        self.assertTrue(_wait_until(
+            lambda: ps_key in self.view._phantom_sets and len(self.view._phantom_sets[ps_key].phantoms) == 1
+        ))
 
         ctrl = self.plugin.get_controller()
         line_end = len("def greet():")
@@ -574,7 +576,9 @@ class TestPluginLifecycle(unittest.TestCase):
     def test_vim_normal_mode_eol_does_not_auto_open_popup(self):
         self.plugin.plugin_loaded()
         ps_key = self.plugin.PHANTOM_KEY
-        self.assertTrue(_wait_until(lambda: ps_key in self.view._phantom_sets and len(self.view._phantom_sets[ps_key].phantoms) == 1))
+        self.assertTrue(_wait_until(
+            lambda: ps_key in self.view._phantom_sets and len(self.view._phantom_sets[ps_key].phantoms) == 1
+        ))
 
         ctrl = self.plugin.get_controller()
         line_end = len("def greet():")
@@ -600,7 +604,9 @@ class TestPluginLifecycle(unittest.TestCase):
 
         self.plugin.plugin_loaded()
         ps_key = self.plugin.PHANTOM_KEY
-        self.assertTrue(_wait_until(lambda: ps_key in self.view._phantom_sets and len(self.view._phantom_sets[ps_key].phantoms) == 1))
+        self.assertTrue(_wait_until(
+            lambda: ps_key in self.view._phantom_sets and len(self.view._phantom_sets[ps_key].phantoms) == 1
+        ))
         phantom = self.view._phantom_sets[ps_key].phantoms[0]
         self.assertIn("...", phantom.content)
         self.assertNotIn(self.plugin.STATUS_KEY, self.view._statuses)
@@ -615,7 +621,9 @@ class TestPluginLifecycle(unittest.TestCase):
     def test_toggle_multi_cursor_and_unload_cleanup(self):
         self.plugin.plugin_loaded()
         ps_key = self.plugin.PHANTOM_KEY
-        self.assertTrue(_wait_until(lambda: ps_key in self.view._phantom_sets and len(self.view._phantom_sets[ps_key].phantoms) == 1))
+        self.assertTrue(_wait_until(
+            lambda: ps_key in self.view._phantom_sets and len(self.view._phantom_sets[ps_key].phantoms) == 1
+        ))
 
         self.plugin.get_controller().toggle_global()
         self.assertEqual(len(self.view._phantom_sets[ps_key].phantoms), 0)

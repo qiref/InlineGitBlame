@@ -29,7 +29,8 @@ def _sanitize_font_face(font_face: str) -> str:
     )
 
 
-def _build_font_family_css(font_face: str) -> str:
+def build_font_family_css(font_face: str) -> str:
+    """Build a sanitized MiniHTML font-family CSS declaration."""
     safe_face = _sanitize_font_face(font_face) if font_face else ""
     if safe_face:
         return 'font-family: "{}", monospace;'.format(safe_face)
@@ -43,7 +44,7 @@ def render_inline_phantom(
     font_face: str = "",
 ) -> str:
     font_style = "italic" if style.italic else "normal"
-    font_family_css = _build_font_family_css(font_face)
+    font_family_css = build_font_family_css(font_face)
     # 1rem in Sublime Text minihtml equals the active view's global font_size
     # and scales automatically with editor zoom.
     font_size_css = "font-size: {};".format(style.font_size or "1rem")
@@ -308,7 +309,7 @@ def render_commit_popup(
     font_face: str = "",
 ) -> str:
     popup_style = _POPUP_STYLE_TEMPLATE.format(
-        mono_font_css=_build_font_family_css(font_face)
+        mono_font_css=build_font_family_css(font_face)
     )
 
     if blame.is_uncommitted:

@@ -5,7 +5,7 @@ from typing import Dict, List, Optional, Set, Tuple
 
 from .formatter import format_timestamp
 from .models import CommitDetail, FileChange
-from .renderer import _build_font_family_css
+from .renderer import build_font_family_css
 
 _SEPARATOR = "=" * 78
 
@@ -170,7 +170,7 @@ def render_toolbar_phantom(
     copied: bool = False,
     font_face: str = "",
 ) -> str:
-    font_css = _build_font_family_css(font_face)
+    font_css = build_font_family_css(font_face)
     copied_html = (
         ' <span class="ok">Copied</span>' if copied else ""
     )
@@ -213,7 +213,7 @@ def render_file_action_phantom(
     is_loading: bool = False,
     font_face: str = "",
 ) -> str:
-    font_css = _build_font_family_css(font_face)
+    font_css = build_font_family_css(font_face)
     if is_loading:
         inner = '<span class="muted">Loading...</span>'
     else:

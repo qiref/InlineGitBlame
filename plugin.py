@@ -1,6 +1,5 @@
 """Sublime Text 4 plugin entry point for InlineGitBlame."""
 
-from concurrent.futures import ThreadPoolExecutor
 import importlib
 import json
 import os
@@ -9,7 +8,8 @@ import threading
 import time
 import traceback
 import unicodedata
-from typing import Any, Dict, Optional, Tuple
+from concurrent.futures import ThreadPoolExecutor
+from typing import Any, Callable, Dict, Optional, Tuple
 
 import sublime
 import sublime_plugin
@@ -63,6 +63,7 @@ class _ViewState:
         "current_repo_root",
         "current_rel_path",
         "current_detail",
+        "current_detail_error",
         "disabled_override",
         "popup_seq",
     )
@@ -76,8 +77,19 @@ class _ViewState:
         self.current_repo_root: Optional[str] = None
         self.current_rel_path: Optional[str] = None
         self.current_detail: Optional[CommitDetail] = None
+        self.current_detail_error: Optional[str] = None
         self.disabled_override: Optional[bool] = None
         self.popup_seq: int = 0
+
+
+def _relative_posix_path(file_path: str, repo_root: str) -> Optional[str]:
+    try:
+        rel = os.path.relpath(os.path.realpath(file_path), repo_root).replace("\\", "/")
+    except ValueError:
+        return None
+    if rel.startswith(".."):
+        return None
+    return rel
 
 
 class BlameController:
@@ -254,7 +266,8 @@ class BlameController:
     def toggle_view(self, view: sublime.View) -> bool:
         new_state = not self.is_enabled_for_view(view)
         state = self._get_state(view)
-        state.disabled_override = new_state
+        with self._lock:
+            state.disabled_override = new_state
         if not new_state:
             self.clear_view(view)
         else:
@@ -276,19 +289,21 @@ class BlameController:
                 self.clear_view(view)
 
     def clear_all_phantoms(self) -> None:
+        phantom_sets = []
         with self._lock:
-            states = list(self._views.values())
-        for state in states:
-            state.seq += 1
-            state.last_key = None
-            if state.active_cancel:
-                state.active_cancel.cancel()
-                state.active_cancel = None
-            if state.phantom_set is not None:
-                try:
-                    state.phantom_set.update([])
-                except Exception:
-                    pass
+            for state in self._views.values():
+                state.seq += 1
+                state.last_key = None
+                if state.active_cancel:
+                    state.active_cancel.cancel()
+                    state.active_cancel = None
+                if state.phantom_set is not None:
+                    phantom_sets.append(state.phantom_set)
+        for ps in phantom_sets:
+            try:
+                ps.update([])
+            except Exception:
+                pass
 
         for window in sublime.windows():
             for view in window.views():
@@ -503,7 +518,9 @@ class BlameController:
             if not repo or cancel_token.is_cancelled:
                 return
             repo_root, _ = repo
-            rel_path = os.path.relpath(os.path.realpath(file_path), repo_root).replace("\\", "/")
+            rel_path = _relative_posix_path(file_path, repo_root)
+            if not rel_path:
+                return
 
             blame = self._git.blame_line(
                 file_path,
@@ -606,6 +623,7 @@ class BlameController:
             state.current_repo_root = repo_root
             state.current_rel_path = rel_path
             state.current_detail = None
+            state.current_detail_error = None
 
             if state.phantom_set is None:
                 state.phantom_set = sublime.PhantomSet(view, PHANTOM_KEY)
@@ -680,7 +698,7 @@ class BlameController:
     def _resolve_current_blame_async(
         self,
         view: sublime.View,
-        callback,
+        callback: Callable[[BlameInfo, str, str], None],
     ) -> None:
         """Return cached current-line blame immediately or fetch it on-demand."""
         if not self.is_eligible_view(view):
@@ -726,7 +744,9 @@ class BlameController:
                     )
                     return
                 repo_root, _ = repo
-                rel_path = os.path.relpath(os.path.realpath(file_path), repo_root)
+                rel_path = _relative_posix_path(file_path, repo_root)
+                if not rel_path:
+                    return
                 blame = self._git.blame_line(
                     file_path,
                     line_no,
@@ -785,6 +805,7 @@ class BlameController:
                     if state.current_detail and state.current_detail.commit_hash == blame.commit_hash
                     else None
                 )
+                state.current_detail_error = None
 
             popup_loc = location
             if popup_loc < 0:
@@ -806,7 +827,7 @@ class BlameController:
                     max_width=cfg.popup_max_width,
                     max_height=cfg.popup_max_height,
                     on_navigate=lambda href: self._on_popup_navigate(
-                        view, blame, None, repo_root, rel_path, pseq, font_face, href
+                        view, blame, None, repo_root, rel_path, font_face, href
                     ),
                 )
                 return
@@ -826,7 +847,7 @@ class BlameController:
                 max_width=cfg.popup_max_width,
                 max_height=cfg.popup_max_height,
                 on_navigate=lambda href: self._on_popup_navigate(
-                    view, blame, state.current_detail, repo_root, rel_path, pseq, font_face, href
+                    view, blame, detail, repo_root, rel_path, font_face, href
                 ),
             )
 
@@ -853,6 +874,9 @@ class BlameController:
                             return
                         if fetched is not None:
                             state.current_detail = fetched
+                            state.current_detail_error = None
+                        else:
+                            state.current_detail_error = err_msg
                     if not view.is_popup_visible():
                         return
                     updated_html = render_commit_popup(
@@ -882,12 +906,19 @@ class BlameController:
         detail: Optional[CommitDetail],
         repo_root: str,
         rel_path: str,
-        pseq: int,
         font_face: str,
         href: str,
     ) -> None:
         state = self._get_state(view)
-        active_detail = state.current_detail or detail
+        with self._lock:
+            cached_detail = (
+                state.current_detail
+                if state.current_detail and state.current_detail.commit_hash == blame.commit_hash
+                else None
+            )
+            detail_error = state.current_detail_error
+            cfg = self._config
+        active_detail = cached_detail or detail
         highlight_rel = blame.filename or rel_path
 
         if href == "action:copy_hash":
@@ -898,8 +929,9 @@ class BlameController:
                     render_commit_popup(
                         blame,
                         active_detail,
-                        self._config,
-                        loading=(active_detail is None),
+                        cfg,
+                        loading=(active_detail is None and detail_error is None),
+                        error=detail_error,
                         copied_label="Copied full hash",
                         current_file_rel=highlight_rel,
                         font_face=font_face,
@@ -915,8 +947,9 @@ class BlameController:
                     render_commit_popup(
                         blame,
                         active_detail,
-                        self._config,
-                        loading=(active_detail is None),
+                        cfg,
+                        loading=(active_detail is None and detail_error is None),
+                        error=detail_error,
                         copied_label="Copied {}".format(blame.short_hash),
                         current_file_rel=highlight_rel,
                         font_face=font_face,
@@ -1037,7 +1070,7 @@ class BlameController:
         cfg = self._config
         diff_key = "{}|COMMIT|{}".format(repo_root, commit_hash)
         existing = self._find_diff_view(window, diff_key)
-        if existing is not None and existing.id() in self._commit_views:
+        if existing is not None and self._get_commit_session(existing) is not None:
             window.focus_view(existing)
             return
 
@@ -1430,6 +1463,12 @@ class BlameController:
                         ch = session.detail.files[i]
                         if ch.path in fetched:
                             session.patches[i] = fetched[ch.path]
+                            session.errors.pop(i, None)
+                        else:
+                            session.errors[i] = (
+                                "Diff omitted because bulk output exceeded max_diff_bytes. "
+                                "Collapse and re-expand this file individually to load its patch."
+                            )
                     session.expanded.update(target_indices)
                     if total > limit:
                         sublime.status_message(
@@ -1536,6 +1575,8 @@ class BlameController:
             if win:
                 target_view = win.active_view()
 
+        with self._lock:
+            tracked_views = len(self._views)
         info: Dict[str, Any] = {
             "python_version": sys.version,
             "sublime_version": sublime.version() if hasattr(sublime, "version") else "unknown",
@@ -1547,7 +1588,7 @@ class BlameController:
             "date_format": self._config.date_format,
             "show_popup_on_hover": self._config.show_popup_on_hover,
             "debounce_ms": self._config.debounce_ms,
-            "tracked_views": len(self._views),
+            "tracked_views": tracked_views,
         }
 
         if target_view is not None and target_view.is_valid():
@@ -1564,7 +1605,11 @@ class BlameController:
                 "font_size": target_view.settings().get("font_size"),
                 "word_wrap": target_view.settings().get("word_wrap"),
                 "wrap_width": target_view.settings().get("wrap_width"),
-                "viewport_extent": list(target_view.viewport_extent()) if hasattr(target_view, "viewport_extent") else None,
+                "viewport_extent": (
+                    list(target_view.viewport_extent())
+                    if hasattr(target_view, "viewport_extent")
+                    else None
+                ),
                 "em_width": target_view.em_width() if hasattr(target_view, "em_width") else None,
                 "line_end_layout": (
                     list(target_view.text_to_layout(target_view.line(target_view.text_point(line_no - 1, 0)).end()))

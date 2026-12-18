@@ -184,7 +184,7 @@ def truncate_commit_body(
                 continue
             # Only keep a blank separator if we still have room for content after it
             if used_visual + 2 > max_visual_lines:
-                truncated = any(l.strip() for l in raw_lines[idx + 1 :])
+                truncated = any(item.strip() for item in raw_lines[idx + 1 :])
                 break
             out_lines.append("")
             used_visual += 1
@@ -200,7 +200,7 @@ def truncate_commit_body(
             out_lines.append(line)
             used_visual += needed_visual
             if used_visual >= max_visual_lines:
-                if any(l.strip() for l in raw_lines[idx + 1 :]):
+                if any(item.strip() for item in raw_lines[idx + 1 :]):
                     truncated = True
                 break
         else:
