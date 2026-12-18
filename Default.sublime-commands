@@ -35,11 +35,20 @@
         "command": "inline_git_blame_diagnostics"
     },
     {
-        "caption": "Preferences: Inline Git Blame Settings",
+        "caption": "Preferences: InlineGitBlame Settings",
         "command": "edit_settings",
         "args": {
             "base_file": "${packages}/InlineGitBlame/InlineGitBlame.sublime-settings",
             "default": "{\n\t$0\n}\n"
+        }
+    },
+    {
+        "caption": "Preferences: InlineGitBlame Key Bindings",
+        "command": "edit_settings",
+        "args": {
+            "base_file": "${packages}/InlineGitBlame/Default.sublime-keymap",
+            "user_file": "${packages}/User/Default ($platform).sublime-keymap",
+            "default": "[\n\t$0\n]\n"
         }
     }
 ]

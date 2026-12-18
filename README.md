@@ -80,7 +80,7 @@ Clone this repository into your Sublime Text `Packages` folder as `InlineGitBlam
 
 ## Configuration
 
-Open the Command Palette and run **`Preferences: Inline Git Blame Settings`** (or navigate to `Preferences -> Package Settings -> InlineGitBlame -> Settings`). Settings reload automatically on save.
+Open the Command Palette and run **`Preferences: InlineGitBlame Settings`** (or navigate to `Preferences -> Package Settings -> InlineGitBlame -> Settings`). Settings reload automatically on save.
 
 ### Common Settings
 
@@ -114,7 +114,8 @@ Available via the Command Palette:
 - `Inline Git Blame: Toggle for Current View`
 - `Inline Git Blame: Refresh Cache`
 - `Inline Git Blame: Diagnostics`
-- `Preferences: Inline Git Blame Settings`
+- `Preferences: InlineGitBlame Settings`
+- `Preferences: InlineGitBlame Key Bindings`
 
 ### Keyboard Navigation in the Commit Diff View
 

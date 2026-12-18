@@ -189,7 +189,6 @@ class TestConfigAndFormatter(unittest.TestCase):
             "Default.sublime-commands",
             "Default.sublime-keymap",
             "Main.sublime-menu",
-            "Context.sublime-menu",
         ):
             path = os.path.join(pkg_root, name)
             with open(path, "r", encoding="utf-8") as fh:

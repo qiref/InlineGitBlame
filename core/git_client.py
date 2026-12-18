@@ -381,7 +381,7 @@ class GitClient:
             "stderr": subprocess.PIPE,
         }
         if sys.platform == "win32":
-            kwargs["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+            kwargs["creationflags"] = subprocess.CREATE_NO_WINDOW
 
         try:
             proc = subprocess.Popen(cmd, **kwargs)  # type: ignore[arg-type]

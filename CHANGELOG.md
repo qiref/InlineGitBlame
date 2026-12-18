@@ -5,6 +5,14 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.2] - 2026-12-18
+
+### Changed
+
+- Updated Settings Command Palette caption to `Preferences: InlineGitBlame Settings` and added `Key Bindings` entries (opening in split view via `edit_settings`) to both `Main.sublime-menu` and `Default.sublime-commands` for Package Control review compliance.
+- Removed `Context.sublime-menu` to keep the editor context menu uncluttered (all actions remain available via hover, inline click, and the Command Palette).
+- Referenced `subprocess.CREATE_NO_WINDOW` directly on Windows to satisfy static package-reviewer checks.
+
 ## [1.0.1] - 2026-12-18
 
 ### Added
@@ -39,5 +47,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Production Git execution hardening: `GIT_OPTIONAL_LOCKS=0`, `GIT_TERMINAL_PROMPT=0`, `--no-ext-diff`, `--no-color`, `-c core.quotepath=false`, `-c log.showSignature=false`, cooperative request cancellation, dirty-buffer support via `--contents -`, filesystem repo-state cache invalidation, and byte-capped streaming diff reads.
 - Diagnostics command (`Inline Git Blame: Diagnostics`) and full cross-platform test suite (macOS, Linux, Windows).
 
+[1.0.2]: https://github.com/qiref/InlineGitBlame/compare/v1.0.1...v1.0.2
 [1.0.1]: https://github.com/qiref/InlineGitBlame/compare/v1.0.0...v1.0.1
 [1.0.0]: https://github.com/qiref/InlineGitBlame/releases/tag/v1.0.0
