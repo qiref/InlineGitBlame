@@ -217,6 +217,11 @@ def get_repo_state_signature(git_dir: str) -> str:
             sigs.append(ref_name)
             ref_path = os.path.join(common_dir, ref_name)
             sigs.append(str(_stat_sig(ref_path)))
+            try:
+                with open(ref_path, "r", encoding="utf-8", errors="replace") as ref_fh:
+                    sigs.append(ref_fh.read(64).strip())
+            except OSError:
+                pass
         else:
             sigs.append(head_content[:40])
     except OSError:

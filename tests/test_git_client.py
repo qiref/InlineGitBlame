@@ -1,10 +1,36 @@
 import os
+import shutil
+import stat
 import subprocess
+import sys
 import tempfile
+import time
 import unittest
 
 from core.git_client import CancelToken, GitClient, get_repo_state_signature
 from core.models import UNCOMMITTED_HASH
+
+
+def _remove_tree(path):
+    def _on_error(func, fpath, _exc):
+        try:
+            os.chmod(fpath, stat.S_IWRITE | stat.S_IREAD)
+            func(fpath)
+        except OSError:
+            pass
+
+    for _ in range(5):
+        if not os.path.exists(path):
+            return
+        try:
+            if sys.version_info >= (3, 12):
+                shutil.rmtree(path, onexc=_on_error)
+            else:
+                shutil.rmtree(path, onerror=_on_error)
+            return
+        except OSError:
+            time.sleep(0.05)
+    shutil.rmtree(path, ignore_errors=True)
 
 
 def _run_git(cwd, *args, env_extra=None):
@@ -32,23 +58,22 @@ def _run_git(cwd, *args, env_extra=None):
 
 class TestGitClientIntegration(unittest.TestCase):
     def setUp(self):
-        self.tmpdir = tempfile.TemporaryDirectory()
-        self.repo = os.path.realpath(self.tmpdir.name)
+        self.tmpdir_path = tempfile.mkdtemp(prefix="igb_git_test_")
+        self.repo = os.path.realpath(self.tmpdir_path)
         _run_git(self.repo, "init", "-b", "main")
         self.client = GitClient("git")
 
     def tearDown(self):
-        self.tmpdir.cleanup()
+        _remove_tree(self.tmpdir_path)
 
     def _write(self, rel_path, content):
         full = os.path.join(self.repo, rel_path)
         os.makedirs(os.path.dirname(full), exist_ok=True)
-        mode = "wb" if isinstance(content, bytes) else "w"
         if isinstance(content, bytes):
-            with open(full, mode) as fh:
+            with open(full, "wb") as fh:
                 fh.write(content)
         else:
-            with open(full, mode, encoding="utf-8") as fh:
+            with open(full, "w", encoding="utf-8", newline="\n") as fh:
                 fh.write(content)
         return full
 

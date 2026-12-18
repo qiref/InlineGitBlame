@@ -1,5 +1,7 @@
 import importlib
 import os
+import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -7,6 +9,28 @@ import threading
 import time
 import types
 import unittest
+
+
+def _remove_tree(path):
+    def _on_error(func, fpath, _exc):
+        try:
+            os.chmod(fpath, stat.S_IWRITE | stat.S_IREAD)
+            func(fpath)
+        except OSError:
+            pass
+
+    for _ in range(5):
+        if not os.path.exists(path):
+            return
+        try:
+            if sys.version_info >= (3, 12):
+                shutil.rmtree(path, onexc=_on_error)
+            else:
+                shutil.rmtree(path, onerror=_on_error)
+            return
+        except OSError:
+            time.sleep(0.05)
+    shutil.rmtree(path, ignore_errors=True)
 
 
 def _install_fake_sublime():
@@ -283,6 +307,7 @@ def _install_fake_sublime():
         "windows": [],
         "clipboard": "",
         "status": [],
+        "timers": [],
     }
 
     def load_settings(name):
@@ -308,11 +333,13 @@ def _install_fake_sublime():
         else:
             t = threading.Timer(delay_ms / 1000.0, cb)
             t.daemon = True
+            state["timers"].append(t)
             t.start()
 
     def set_timeout_async(cb, delay_ms=0):
         t = threading.Timer(max(0.0, delay_ms / 1000.0), cb)
         t.daemon = True
+        state["timers"].append(t)
         t.start()
 
     sublime_mod.Region = Region
@@ -374,8 +401,8 @@ class TestPluginLifecycle(unittest.TestCase):
 
         self.plugin = importlib.import_module(pkg_name + ".plugin")
 
-        self.tmpdir = tempfile.TemporaryDirectory()
-        self.repo = os.path.realpath(self.tmpdir.name)
+        self.tmpdir_path = tempfile.mkdtemp(prefix="igb_life_test_")
+        self.repo = os.path.realpath(self.tmpdir_path)
         env = os.environ.copy()
         env.update({
             "GIT_AUTHOR_NAME": "Jane Doe",
@@ -388,7 +415,7 @@ class TestPluginLifecycle(unittest.TestCase):
         subprocess.run(["git", "init", "-b", "main"], cwd=self.repo, env=env, check=True, stdout=subprocess.DEVNULL)
         self.file_path = os.path.join(self.repo, "demo.py")
         self.content = "def greet():\n    return 'hi'\n"
-        with open(self.file_path, "w", encoding="utf-8") as fh:
+        with open(self.file_path, "w", encoding="utf-8", newline="\n") as fh:
             fh.write(self.content)
         subprocess.run(["git", "add", "demo.py"], cwd=self.repo, env=env, check=True)
         subprocess.run(
@@ -408,8 +435,15 @@ class TestPluginLifecycle(unittest.TestCase):
         self.state["windows"].append(self.win)
 
     def tearDown(self):
-        self.plugin.plugin_unloaded()
-        self.tmpdir.cleanup()
+        for t in self.state.get("timers", []):
+            t.cancel()
+        ctrl = getattr(self.plugin, "_controller", None)
+        if ctrl is not None:
+            ctrl.shutdown(wait=True)
+            self.plugin._controller = None
+        else:
+            self.plugin.plugin_unloaded()
+        _remove_tree(self.tmpdir_path)
 
     def test_end_to_end_phantom_font_popup_copy_and_diff(self):
         self.plugin.plugin_loaded()

@@ -15,6 +15,15 @@ jobs:
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
         python-version: ["3.8", "3.12", "3.13"]
+        exclude:
+          # Ubuntu 26.04 (ubuntu-latest) no longer provides prebuilt Python 3.8 binaries.
+          # Python 3.8 runtime is still tested on macos-latest and windows-latest,
+          # and Python 3.8 AST compatibility is checked on every job.
+          - os: ubuntu-latest
+            python-version: "3.8"
+        include:
+          - os: ubuntu-latest
+            python-version: "3.10"
 
     steps:
       - name: Checkout repository
@@ -26,14 +35,7 @@ jobs:
           python-version: ${{ matrix.python-version }}
 
       - name: Check Python 3.8 AST compatibility
-        run: |
-          python -c "
-          import ast, glob
-          for path in sorted(glob.glob('**/*.py', recursive=True)):
-              with open(path, encoding='utf-8') as fh:
-                  ast.parse(fh.read(), filename=path, feature_version=(3, 8))
-          print('Python 3.8 AST check passed')
-          "
+        run: python -c "import ast, glob; [ast.parse(open(p, encoding='utf-8').read(), filename=p, feature_version=(3, 8)) for p in sorted(glob.glob('**/*.py', recursive=True))]; print('Python 3.8 AST check passed')"
 
       - name: Run unit and integration tests
         run: python -m unittest discover -s tests -t . -v

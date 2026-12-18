@@ -130,7 +130,7 @@ class BlameController:
             if view:
                 self.schedule_blame(view, force=True)
 
-    def shutdown(self) -> None:
+    def shutdown(self, wait: bool = False) -> None:
         with self._lock:
             self._shutting_down = True
             for state in self._views.values():
@@ -172,7 +172,7 @@ class BlameController:
             self._prefs = None
 
         try:
-            self._executor.shutdown(wait=False)
+            self._executor.shutdown(wait=wait)
         except Exception:
             pass
 
