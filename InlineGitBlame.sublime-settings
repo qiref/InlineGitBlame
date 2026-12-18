@@ -1,0 +1,102 @@
+{
+    // Enable or disable inline git blame annotations globally.
+    "enabled": true,
+
+    // Inline ghost text template shown at the end of the active line.
+    // Available placeholders:
+    //   {author}        - Commit author name
+    //   {author_mail}   - Commit author email
+    //   {time}          - Time formatted according to `time_format`
+    //   {relative_time} - Always relative time (e.g. "3d ago")
+    //   {date}          - Always absolute timestamp formatted by `date_format`
+    //   {short_hash}    - 8-character abbreviated commit hash
+    //   {hash}          - Full 40-character commit hash
+    //   {summary}       - Commit subject line (truncated by `max_summary_length`)
+    //   {line}          - Current 1-based line number
+    //
+    // Minimalist default (author + timestamp + short hash):
+    "inline_format": "{author}, {time} ({short_hash})",
+
+    // Text shown for uncommitted / newly modified lines.
+    "uncommitted_text": "You, Uncommitted",
+
+    // How `{time}` is rendered:
+    //   "absolute" - Formatted with `date_format` (e.g. "2026-12-15 14:32:08")
+    //   "relative" - Relative time in English (e.g. "3d ago")
+    //   "auto"     - Relative within `auto_absolute_after_days`, absolute if older
+    "time_format": "absolute",
+
+    // Threshold in days when `time_format` is set to "auto".
+    "auto_absolute_after_days": 30,
+
+    // strftime format used for `{date}` and absolute inline timestamps.
+    "date_format": "%Y-%m-%d %H:%M:%S",
+
+    // strftime format used in the commit detail popup.
+    "detail_date_format": "%Y-%m-%d %H:%M:%S",
+
+    // Maximum character length for `{summary}` when used in `inline_format`.
+    "max_summary_length": 60,
+
+    // Delay (in milliseconds) after cursor movement before querying git blame.
+    "debounce_ms": 180,
+
+    // Show the commit detail popup when hovering the mouse over the inline ghost text.
+    "show_popup_on_hover": true,
+
+    // Path to git executable. If "git", common system paths are also searched automatically.
+    "git_executable": "git",
+
+    // Extra arguments passed to `git blame` (e.g. ["-w"] to ignore whitespace, ["-M"] for moves).
+    "git_blame_args": [],
+
+    // Timeout in seconds for single-line git blame queries.
+    "git_timeout_seconds": 3.0,
+
+    // Timeout in seconds for commit detail and commit diff queries.
+    "git_detail_timeout_seconds": 5.0,
+
+    // Max unsaved buffer size (bytes) sent to `git blame --contents -`.
+    "max_dirty_buffer_bytes": 2097152,
+
+    // Max diff output size (bytes) loaded into a Sublime diff tab before truncating.
+    "max_diff_bytes": 2097152,
+
+    // Max number of files expanded at once when clicking [Expand All] in the Commit Diff view.
+    "max_expand_all_files": 50,
+
+    // Maximum number of changed files listed in the commit detail popup.
+    "max_popup_files": 6,
+
+    // Maximum visual lines of commit message body shown in the popup (0 hides body).
+    // Full commit message is always shown in the Commit Diff tab.
+    "max_popup_body_lines": 5,
+
+    // Hide inline blame while text is actively selected (multi-cursor always hides).
+    "hide_when_selecting": false,
+
+    // Automatically fit/truncate inline ghost text when `word_wrap` is enabled so it never wraps
+    // onto a second line. Falls back to the status bar if a line fills the entire wrap width.
+    "prevent_wrap": true,
+
+    // Visual styling of the inline ghost text phantom.
+    // The font family automatically inherits the editor's global `font_face`.
+    // Leaving `font_size` empty inherits the editor's global `font_size` (1rem).
+    "phantom_style": {
+        "opacity": 0.45,
+        "italic": true,
+        "padding_left": 24,
+        "font_size": "",
+        "prefix": ""
+    },
+
+    // Dimensions of the commit detail popup.
+    "popup_max_width": 680,
+    "popup_max_height": 560,
+
+    // Syntax names where inline git blame is skipped.
+    "excluded_syntaxes": ["Diff"],
+
+    // Print debug logs to the Sublime Text console.
+    "debug": false
+}

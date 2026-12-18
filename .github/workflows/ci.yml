@@ -1,0 +1,39 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  test:
+    name: Test (${{ matrix.os }} / Python ${{ matrix.python-version }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+        python-version: ["3.8", "3.12", "3.13"]
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python ${{ matrix.python-version }}
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Check Python 3.8 AST compatibility
+        run: |
+          python -c "
+          import ast, glob
+          for path in sorted(glob.glob('**/*.py', recursive=True)):
+              with open(path, encoding='utf-8') as fh:
+                  ast.parse(fh.read(), filename=path, feature_version=(3, 8))
+          print('Python 3.8 AST check passed')
+          "
+
+      - name: Run unit and integration tests
+        run: python -m unittest discover -s tests -t . -v

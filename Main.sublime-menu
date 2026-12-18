@@ -1,0 +1,29 @@
+[
+    {
+        "id": "preferences",
+        "children": [
+            {
+                "id": "package-settings",
+                "children": [
+                    {
+                        "caption": "InlineGitBlame",
+                        "children": [
+                            {
+                                "caption": "Settings",
+                                "command": "edit_settings",
+                                "args": {
+                                    "base_file": "${packages}/InlineGitBlame/InlineGitBlame.sublime-settings",
+                                    "default": "{\n\t$0\n}\n"
+                                }
+                            },
+                            {
+                                "caption": "Toggle Globally",
+                                "command": "inline_git_blame_toggle"
+                            }
+                        ]
+                    }
+                ]
+            }
+        ]
+    }
+]

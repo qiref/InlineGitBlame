@@ -1,0 +1,10 @@
+# Ensure consistent LF line endings in repository archives
+* text=auto eol=lf
+
+# Exclude development, CI, and test files from GitHub release archives / Package Control packages
+.editorconfig export-ignore
+.gitattributes export-ignore
+.github export-ignore
+.gitignore export-ignore
+CONTRIBUTING.md export-ignore
+tests export-ignore

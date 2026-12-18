@@ -1,0 +1,16 @@
+[
+    {
+        "keys": ["enter"],
+        "command": "inline_git_blame_commit_toggle_file",
+        "context": [
+            { "key": "setting.inline_git_blame_commit_view", "operator": "equal", "operand": true }
+        ]
+    },
+    {
+        "keys": ["shift+enter"],
+        "command": "inline_git_blame_commit_open_file_tab",
+        "context": [
+            { "key": "setting.inline_git_blame_commit_view", "operator": "equal", "operand": true }
+        ]
+    }
+]

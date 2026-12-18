@@ -1,0 +1,45 @@
+[
+    {
+        "caption": "Inline Git Blame: Show Commit Details",
+        "command": "inline_git_blame_show_detail"
+    },
+    {
+        "caption": "Inline Git Blame: Open Commit Diff",
+        "command": "inline_git_blame_open_commit_diff",
+        "args": { "file_only": false }
+    },
+    {
+        "caption": "Inline Git Blame: Open File Commit Diff",
+        "command": "inline_git_blame_open_commit_diff",
+        "args": { "file_only": true }
+    },
+    {
+        "caption": "Inline Git Blame: Copy Commit Hash",
+        "command": "inline_git_blame_copy_hash",
+        "args": { "short": false }
+    },
+    {
+        "caption": "Inline Git Blame: Toggle Globally",
+        "command": "inline_git_blame_toggle"
+    },
+    {
+        "caption": "Inline Git Blame: Toggle for Current View",
+        "command": "inline_git_blame_toggle_view"
+    },
+    {
+        "caption": "Inline Git Blame: Refresh Cache",
+        "command": "inline_git_blame_refresh"
+    },
+    {
+        "caption": "Inline Git Blame: Diagnostics",
+        "command": "inline_git_blame_diagnostics"
+    },
+    {
+        "caption": "Preferences: Inline Git Blame Settings",
+        "command": "edit_settings",
+        "args": {
+            "base_file": "${packages}/InlineGitBlame/InlineGitBlame.sublime-settings",
+            "default": "{\n\t$0\n}\n"
+        }
+    }
+]
