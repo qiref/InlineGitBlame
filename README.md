@@ -1,6 +1,6 @@
 # InlineGitBlame
 
-[![CI](https://github.com/qiref/sublime-inline-git-blame/actions/workflows/ci.yml/badge.svg)](https://github.com/qiref/sublime-inline-git-blame/actions/workflows/ci.yml)
+[![CI](https://github.com/qiref/InlineGitBlame/actions/workflows/ci.yml/badge.svg)](https://github.com/qiref/InlineGitBlame/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Sublime Text 4](https://img.shields.io/badge/Sublime%20Text-4-orange.svg)](https://www.sublimetext.com/)
 
@@ -47,17 +47,17 @@ Clone this repository into your Sublime Text `Packages` folder as `InlineGitBlam
 
 - **macOS**:
   ```bash
-  git clone https://github.com/qiref/sublime-inline-git-blame.git \
+  git clone https://github.com/qiref/InlineGitBlame.git \
     "$HOME/Library/Application Support/Sublime Text/Packages/InlineGitBlame"
   ```
 - **Linux**:
   ```bash
-  git clone https://github.com/qiref/sublime-inline-git-blame.git \
+  git clone https://github.com/qiref/InlineGitBlame.git \
     "$HOME/.config/sublime-text/Packages/InlineGitBlame"
   ```
 - **Windows (PowerShell)**:
   ```powershell
-  git clone https://github.com/qiref/sublime-inline-git-blame.git `
+  git clone https://github.com/qiref/InlineGitBlame.git `
     "$env:APPDATA\Sublime Text\Packages\InlineGitBlame"
   ```
 

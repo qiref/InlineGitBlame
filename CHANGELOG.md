@@ -19,4 +19,4 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Production Git execution hardening: `GIT_OPTIONAL_LOCKS=0`, `GIT_TERMINAL_PROMPT=0`, `--no-ext-diff`, `--no-color`, `-c core.quotepath=false`, `-c log.showSignature=false`, cooperative request cancellation, dirty-buffer support via `--contents -`, filesystem repo-state cache invalidation, and byte-capped streaming diff reads.
 - Diagnostics command (`Inline Git Blame: Diagnostics`) and full cross-platform test suite (macOS, Linux, Windows).
 
-[1.0.0]: https://github.com/qiref/sublime-inline-git-blame/releases/tag/v1.0.0
+[1.0.0]: https://github.com/qiref/InlineGitBlame/releases/tag/v1.0.0
