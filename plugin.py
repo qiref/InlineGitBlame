@@ -58,7 +58,7 @@ COMMIT_PHANTOM_KEY = "inline_git_blame_commit_actions"
 STATUS_KEY = "zz_inline_git_blame"
 DIFF_VIEW_SETTING_KEY = "inline_git_blame_diff_key"
 COMMIT_VIEW_SETTING_KEY = "inline_git_blame_commit_view"
-DIFF_SYNTAX = "Packages/Diff/Diff.sublime-syntax"
+DIFF_SYNTAX = "Packages/InlineGitBlame/InlineGitBlame.sublime-syntax"
 DISPLAY_MODE_OPTIONS = (
     ("inline", "Inline", "Inline ghost text at the end of the active line"),
     ("status_bar", "Status Bar Only", "Status bar indicator without inline ghost text"),

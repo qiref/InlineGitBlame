@@ -1,0 +1,63 @@
+%YAML 1.2
+---
+# https://www.sublimetext.com/docs/syntax.html
+scope: text.inline-git-blame
+version: 2
+hidden: true
+
+contexts:
+  main:
+    # header
+    - match: ^={78,99}$
+      scope: markup.heading.changed-files.inline-git-blame
+    - match: ^(Changed Files)\s+((\()(\d+)(\)))(?:\s+(\+\d+))?(?:\s+(\-\d+))?
+      scope: markup.heading.changed-files.inline-git-blame
+      captures:
+        1: entity.name.section.inline-git-blame
+        2: meta.parens.inline-git-blame
+        3: punctuation.section.parens.begin.inline-git-blame
+        4: markup.changed.files.inline-git-blame
+        5: punctuation.section.parens.begin.inline-git-blame
+        6: markup.inserted.inline-git-blame
+        7: markup.deleted.inline-git-blame
+    # footer
+    - match: ^(Tip:).*\n?
+      scope: markup.footer.tips.inline-git-blame
+      captures:
+        1: markup.info.inline-git-blame
+    # collapsed file header
+    - match: ^(\[)(>)(\])\s+(?:(M)|(D)|(A))\s+(.+)\s+((\()(\+\d+)?(?:\s+(\-\d+))?(\)))\s*$
+      scope: meta.file.collapsed.inline-git-blame
+      captures:
+        1: punctuation.section.brackets.begin.inline-git-blame
+        2: keyword.other.fold.inline-git-blame
+        3: punctuation.section.brackets.begin.inline-git-blame
+        4: markup.changed.inline-git-blame
+        5: markup.deleted.inline-git-blame
+        6: markup.inserted.inline-git-blame
+        7: entity.name.section.inline-git-blame
+        8: meta.parens.inline-git-blame
+        9: punctuation.section.parens.begin.inline-git-blame
+        10: markup.inserted.inline-git-blame
+        11: markup.deleted.inline-git-blame
+        12: punctuation.section.parens.begin.inline-git-blame
+    # expanded file header
+    - match: ^(\[)(v)(\])\s+(?:(M)|(D)|(A))\s+(.+)\s+((\()(\+\d+)?(?:\s+(\-\d+))?(\)))\s*$
+      scope: meta.file.expanded.inline-git-blame
+      captures:
+        1: punctuation.section.brackets.begin.inline-git-blame
+        2: keyword.other.fold.inline-git-blame
+        3: punctuation.section.brackets.begin.inline-git-blame
+        4: markup.changed.inline-git-blame
+        5: markup.deleted.inline-git-blame
+        6: markup.inserted.inline-git-blame
+        7: entity.name.section.inline-git-blame
+        8: meta.parens.inline-git-blame
+        9: punctuation.section.parens.begin.inline-git-blame
+        10: markup.inserted.inline-git-blame
+        11: markup.deleted.inline-git-blame
+        12: punctuation.section.parens.begin.inline-git-blame
+    # diff content
+    - match: ^(?=diff\b)
+      embed: scope:source.diff.git
+      escape: (?=^(?:\[[>v]\]\s+[MDA]\b|Tip:))
