@@ -82,6 +82,9 @@ def _install_fake_sublime():
             for cb in list(self._callbacks.values()):
                 cb()
 
+        def erase(self, key):
+            self._data.pop(key, None)
+
         def add_on_change(self, key, cb):
             self._callbacks[key] = cb
 
@@ -254,6 +257,9 @@ def _install_fake_sublime():
         def set_status(self, key, value):
             self._statuses[key] = value
 
+        def get_status(self, key):
+            return self._statuses.get(key, "")
+
         def erase_status(self, key):
             self._statuses.pop(key, None)
 
@@ -279,6 +285,12 @@ def _install_fake_sublime():
         def views(self):
             return list(self._views)
 
+        def num_groups(self):
+            return 1
+
+        def active_view_in_group(self, _group):
+            return self._active
+
         def active_view(self):
             return self._active
 
@@ -295,6 +307,9 @@ def _install_fake_sublime():
             self._views.append(view)
             self._active = view
 
+        def show_quick_panel(self, items, on_done, selected_index=0):
+            self._last_quick_panel = (items, on_done, selected_index)
+
     state = {
         "settings": Settings({
             "debounce_ms": 0,
@@ -307,6 +322,7 @@ def _install_fake_sublime():
         "windows": [],
         "clipboard": "",
         "status": [],
+        "saved_settings": [],
         "timers": [],
     }
 
@@ -314,6 +330,9 @@ def _install_fake_sublime():
         if name == "Preferences.sublime-settings":
             return state["prefs"]
         return state["settings"]
+
+    def save_settings(name):
+        state["saved_settings"].append(name)
 
     def windows():
         return list(state["windows"])
@@ -350,6 +369,7 @@ def _install_fake_sublime():
     sublime_mod.Window = FakeWindow
     sublime_mod.Edit = object
     sublime_mod.load_settings = load_settings
+    sublime_mod.save_settings = save_settings
     sublime_mod.windows = windows
     sublime_mod.active_window = active_window
     sublime_mod.set_clipboard = set_clipboard
@@ -367,9 +387,13 @@ def _install_fake_sublime():
         def __init__(self, view=None):
             self.view = view
 
+    class ListInputHandler:
+        pass
+
     plugin_mod.EventListener = EventListener
     plugin_mod.ApplicationCommand = ApplicationCommand
     plugin_mod.TextCommand = TextCommand
+    plugin_mod.ListInputHandler = ListInputHandler
 
     sys.modules["sublime"] = sublime_mod
     sys.modules["sublime_plugin"] = plugin_mod
@@ -642,6 +666,263 @@ class TestPluginLifecycle(unittest.TestCase):
 
         self.plugin.plugin_unloaded()
         self.assertEqual(len(self.view._phantom_sets[ps_key].phantoms), 0)
+
+    def test_status_bar_only_mode_and_on_demand_popup(self):
+        self.state["settings"]._data.update({
+            "display_mode": "status_bar",
+            "status_bar_format": "Blame: {author} ({short_hash})",
+        })
+        self.plugin.plugin_loaded()
+
+        status_key = self.plugin.STATUS_KEY
+        self.assertTrue(status_key.startswith("zz_"))
+        ps_key = self.plugin.PHANTOM_KEY
+        self.assertTrue(_wait_until(lambda: status_key in self.view._statuses))
+        self.assertEqual(
+            self.view._statuses[status_key],
+            f"Blame: Jane Doe ({self.commit_hash[:8]})",
+        )
+        # No inline phantom should be rendered when show_inline is False
+        self.assertTrue(
+            ps_key not in self.view._phantom_sets
+            or len(self.view._phantom_sets[ps_key].phantoms) == 0
+        )
+
+        # Hovering line margin must NOT trigger popup when inline annotation is hidden
+        ctrl = self.plugin.get_controller()
+        line_end = len("def greet():")
+        ctrl.on_hover(self.view, line_end, self.sublime_mod.HOVER_MARGIN)
+        self.assertFalse(self.view.is_popup_visible())
+
+        # On-demand command still opens the commit detail popup
+        ctrl.show_commit_popup(self.view, trigger="command")
+        self.assertTrue(self.view.is_popup_visible())
+        self.assertIn(self.commit_hash[:8], self.view._popup_html)
+
+        # Multi-cursor and plugin unload clean up the status bar
+        self.view._sel.add(self.sublime_mod.Region(5, 5))
+        ctrl.schedule_blame(self.view)
+        self.assertNotIn(status_key, self.view._statuses)
+
+        self.view._sel.clear()
+        self.view._sel.add(self.sublime_mod.Region(0, 0))
+        ctrl.schedule_blame(self.view)
+        self.assertTrue(_wait_until(lambda: status_key in self.view._statuses))
+
+        self.plugin.plugin_unloaded()
+        self.assertNotIn(status_key, self.view._statuses)
+
+    def test_inline_and_status_bar_together(self):
+        self.state["settings"]._data.update({
+            "display_mode": "both",
+        })
+        self.plugin.plugin_loaded()
+
+        ps_key = self.plugin.PHANTOM_KEY
+        status_key = self.plugin.STATUS_KEY
+        self.assertTrue(_wait_until(
+            lambda: ps_key in self.view._phantom_sets
+            and len(self.view._phantom_sets[ps_key].phantoms) == 1
+            and status_key in self.view._statuses
+        ))
+        self.assertIn("Git Blame: Jane Doe,", self.view._statuses[status_key])
+
+    def test_on_demand_popup_when_automatic_display_disabled(self):
+        self.state["settings"]._data.update({
+            "display_mode": "none",
+        })
+        self.plugin.plugin_loaded()
+        time.sleep(0.08)
+
+        ps_key = self.plugin.PHANTOM_KEY
+        status_key = self.plugin.STATUS_KEY
+        self.assertTrue(
+            ps_key not in self.view._phantom_sets
+            or len(self.view._phantom_sets[ps_key].phantoms) == 0
+        )
+        self.assertNotIn(status_key, self.view._statuses)
+
+        # Even with both automatic displays off, on-demand popup works via command/keybinding
+        self.plugin.get_controller().show_commit_popup(self.view, trigger="command")
+        self.assertTrue(_wait_until(lambda: self.view.is_popup_visible()))
+        self.assertIn(self.commit_hash[:8], self.view._popup_html)
+
+        diag = self.plugin.get_controller().collect_diagnostics(self.view)
+        self.assertFalse(diag["active_view"]["has_phantom"])
+        self.assertEqual(diag["active_view"]["status_bar_text"], "")
+        self.assertTrue(diag["active_view"]["popup_visible"])
+
+    def test_toggle_global_resets_override_and_settings_enabled_takes_effect(self):
+        self.plugin.plugin_loaded()
+        ps_key = self.plugin.PHANTOM_KEY
+        self.assertTrue(_wait_until(
+            lambda: ps_key in self.view._phantom_sets and len(self.view._phantom_sets[ps_key].phantoms) == 1
+        ))
+
+        ctrl = self.plugin.get_controller()
+        # Toggle off then back on -> global override resets to None (matches config.enabled)
+        ctrl.toggle_global()
+        self.assertEqual(ctrl._global_enabled_override, False)
+        ctrl.toggle_global()
+        self.assertIsNone(ctrl._global_enabled_override)
+
+        # Explicitly disabling via settings must work even after toggle_global
+        ctrl.toggle_global()  # override = False
+        self.state["settings"].set("enabled", False)
+        self.assertIsNone(ctrl._global_enabled_override)
+        self.assertFalse(ctrl.is_enabled_for_view(self.view))
+        self.state["settings"].set("enabled", True)
+        self.assertTrue(ctrl.is_enabled_for_view(self.view))
+        self.assertTrue(_wait_until(lambda: len(self.view._phantom_sets[ps_key].phantoms) == 1))
+
+    def test_set_display_mode_command_and_input_handler(self):
+        self.state["settings"]._data["show_in_status_bar"] = True
+        self.plugin.plugin_loaded()
+
+        cmd = self.plugin.InlineGitBlameSetDisplayModeCommand()
+        # With legacy show_in_status_bar=True, initial resolved mode is "both"
+        self.assertTrue(cmd.is_checked("both"))
+        self.assertFalse(cmd.is_checked("status_bar"))
+
+        handler = cmd.input({})
+        self.assertIsNotNone(handler)
+        self.assertEqual(handler.name(), "mode")
+        items, sel_idx = handler.list_items()
+        self.assertEqual(len(items), 4)
+        self.assertEqual(items[sel_idx][1], "both")
+        self.assertIsNone(cmd.input({"mode": "status_bar"}))
+
+        # Switch to status_bar via command (clears legacy keys and persists setting)
+        cmd.run(mode="status_bar")
+        self.assertEqual(self.plugin.get_controller().config.display_mode, "status_bar")
+        self.assertTrue(cmd.is_checked("status_bar"))
+        self.assertNotIn("show_in_status_bar", self.state["settings"]._data)
+        self.assertIn(self.plugin.SETTINGS_FILE, self.state["saved_settings"])
+        self.assertTrue(_wait_until(lambda: self.plugin.STATUS_KEY in self.view._statuses))
+
+        # Switch back to inline via command
+        cmd.run(mode="inline")
+        self.assertEqual(self.plugin.get_controller().config.display_mode, "inline")
+        self.assertTrue(_wait_until(
+            lambda: self.plugin.PHANTOM_KEY in self.view._phantom_sets
+            and len(self.view._phantom_sets[self.plugin.PHANTOM_KEY].phantoms) == 1
+        ))
+        self.assertNotIn(self.plugin.STATUS_KEY, self.view._statuses)
+
+        # Fallback quick panel when run without mode argument
+        cmd.run(mode=None)
+        items_qp, on_done, sel_qp = self.win._last_quick_panel
+        self.assertEqual(len(items_qp), 4)
+        self.assertEqual(sel_qp, 0)
+        on_done(3)  # "none"
+        self.assertEqual(self.plugin.get_controller().config.display_mode, "none")
+
+        # Invalid mode is rejected cleanly
+        self.assertFalse(self.plugin.get_controller().set_display_mode("bogus"))
+        self.assertEqual(self.plugin.get_controller().config.display_mode, "none")
+
+    def test_blank_and_whitespace_lines_suppress_inline_phantom(self):
+        self.plugin.plugin_loaded()
+        ps_key = self.plugin.PHANTOM_KEY
+        status_key = self.plugin.STATUS_KEY
+        self.assertTrue(_wait_until(
+            lambda: ps_key in self.view._phantom_sets
+            and len(self.view._phantom_sets[ps_key].phantoms) == 1
+        ))
+
+        ctrl = self.plugin.get_controller()
+        # Simulate Vim `o` adding a new empty line below line 1
+        new_content = "def greet():\n\n    return 'hi'\n"
+        self.view._content = new_content
+        self.view._dirty = True
+        self.view._change_count += 1
+        empty_pt = len("def greet():\n")
+        self.view._sel.clear()
+        self.view._sel.add(self.sublime_mod.Region(empty_pt, empty_pt))
+
+        # Sync on_modified immediately clears the previous phantom
+        ctrl.clear_inline_phantom_immediately(self.view)
+        self.assertEqual(len(self.view._phantom_sets[ps_key].phantoms), 0)
+
+        # In "inline" mode, blank line stays clean (no phantom, no status bar spam)
+        ctrl.on_modified(self.view)
+        time.sleep(0.08)
+        self.assertEqual(len(self.view._phantom_sets[ps_key].phantoms), 0)
+        self.assertNotIn(status_key, self.view._statuses)
+
+        # Whitespace-only auto-indented line (e.g. Vim `o` inside a function) also suppresses inline phantom
+        self.view._content = "def greet():\n    \n    return 'hi'\n"
+        self.view._change_count += 1
+        ws_end = len("def greet():\n    ")
+        self.view._sel.clear()
+        self.view._sel.add(self.sublime_mod.Region(ws_end, ws_end))
+        ctrl.on_modified(self.view)
+        time.sleep(0.08)
+        self.assertEqual(len(self.view._phantom_sets[ps_key].phantoms), 0)
+        self.assertNotIn(status_key, self.view._statuses)
+
+        # In "both" mode, blank line suppresses inline phantom while still updating status bar
+        self.state["settings"].set("display_mode", "both")
+        self.assertTrue(_wait_until(lambda: status_key in self.view._statuses))
+        self.assertEqual(len(self.view._phantom_sets[ps_key].phantoms), 0)
+
+        # Typing code on the new line restores the inline phantom
+        self.state["settings"].set("display_mode", "inline")
+        self.view._content = "def greet():\n    x = 1\n    return 'hi'\n"
+        self.view._change_count += 1
+        code_end = len("def greet():\n    x = 1")
+        self.view._sel.clear()
+        self.view._sel.add(self.sublime_mod.Region(code_end, code_end))
+        ctrl.on_modified(self.view)
+        self.assertTrue(_wait_until(lambda: len(self.view._phantom_sets[ps_key].phantoms) == 1))
+
+    def test_eof_caret_conflict_falls_back_to_status_bar(self):
+        # File without trailing newline: line 2 ends at view.size()
+        no_nl = "def greet():\n    return 'hi'"
+        with open(self.file_path, "w", encoding="utf-8", newline="\n") as fh:
+            fh.write(no_nl)
+        self.view._content = no_nl
+        self.view._dirty = True
+        self.view._change_count += 1
+        line2_start = len("def greet():\n")
+        eof_pt = len(no_nl)
+
+        # Caret inside line 2 (not touching EOF) -> inline phantom renders normally
+        self.view._sel.clear()
+        self.view._sel.add(self.sublime_mod.Region(line2_start + 4, line2_start + 4))
+        self.plugin.plugin_loaded()
+
+        ps_key = self.plugin.PHANTOM_KEY
+        status_key = self.plugin.STATUS_KEY
+        self.assertTrue(_wait_until(
+            lambda: ps_key in self.view._phantom_sets
+            and len(self.view._phantom_sets[ps_key].phantoms) == 1
+        ))
+        self.assertNotIn(status_key, self.view._statuses)
+
+        # Moving caret to EOF on the SAME line -> suppresses inline phantom and falls back to status bar
+        ctrl = self.plugin.get_controller()
+        self.view._sel.clear()
+        self.view._sel.add(self.sublime_mod.Region(eof_pt, eof_pt))
+        ctrl.on_selection_modified(self.view)
+        self.assertTrue(_wait_until(lambda: status_key in self.view._statuses))
+        self.assertEqual(len(self.view._phantom_sets[ps_key].phantoms), 0)
+
+        # Vim Normal block caret touching EOF [eof_pt - 1, eof_pt] also avoids conflict
+        self.view.settings().set("command_mode", True)
+        self.view._sel.clear()
+        self.view._sel.add(self.sublime_mod.Region(eof_pt - 1, eof_pt))
+        ctrl.on_selection_modified(self.view)
+        time.sleep(0.06)
+        self.assertEqual(len(self.view._phantom_sets[ps_key].phantoms), 0)
+        self.assertIn(status_key, self.view._statuses)
+
+        # Moving caret back away from EOF on the same line restores the inline phantom
+        self.view._sel.clear()
+        self.view._sel.add(self.sublime_mod.Region(line2_start + 4, line2_start + 5))
+        ctrl.on_selection_modified(self.view)
+        self.assertTrue(_wait_until(lambda: len(self.view._phantom_sets[ps_key].phantoms) == 1))
+        self.assertNotIn(status_key, self.view._statuses)
 
 
 if __name__ == "__main__":

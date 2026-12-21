@@ -1,5 +1,7 @@
 """Production-grade Git subprocess client for blame, commit detail, and diff."""
 
+from __future__ import annotations
+
 import os
 import re
 import shutil
@@ -361,7 +363,7 @@ class GitClient:
     ) -> Tuple[int, bytes, bytes, bool]:
         git_bin = self.git_path
         if not git_bin:
-            raise GitError("Git executable not found: {}".format(self._configured_git))
+            raise GitError(f"Git executable not found: {self._configured_git}")
 
         cmd = [
             git_bin,
@@ -386,7 +388,7 @@ class GitClient:
         try:
             proc = subprocess.Popen(cmd, **kwargs)  # type: ignore[arg-type]
         except OSError as exc:
-            raise GitError("Failed to start git process: {}".format(exc))
+            raise GitError(f"Failed to start git process: {exc}")
         truncated = False
 
         if max_stdout_bytes is None:
@@ -431,7 +433,7 @@ class GitClient:
                 if time.monotonic() > deadline:
                     proc.kill()
                     proc.wait()
-                    raise GitError("Git command timed out after {:.1f}s".format(timeout))
+                    raise GitError(f"Git command timed out after {timeout:.1f}s")
 
                 remaining = (max_stdout_bytes + 1) - total_read
                 chunk = proc.stdout.read(min(16384, max(1, remaining)))
@@ -450,7 +452,7 @@ class GitClient:
             except subprocess.TimeoutExpired:
                 proc.kill()
                 proc.wait()
-                raise GitError("Git command timed out after {:.1f}s".format(timeout))
+                raise GitError(f"Git command timed out after {timeout:.1f}s")
         finally:
             if proc.poll() is None:
                 try:
@@ -488,7 +490,7 @@ class GitClient:
             except subprocess.TimeoutExpired:
                 proc.kill()
                 proc.communicate()
-                raise GitError("Git command timed out after {:.1f}s".format(timeout))
+                raise GitError(f"Git command timed out after {timeout:.1f}s")
 
         # Cooperative cancellation watcher
         result_box: Dict[str, object] = {}
@@ -520,7 +522,7 @@ class GitClient:
                 except OSError:
                     pass
                 worker.join(timeout=0.5)
-                raise GitError("Git command timed out after {:.1f}s".format(timeout))
+                raise GitError(f"Git command timed out after {timeout:.1f}s")
             worker.join(timeout=0.05)
 
         if "exc" in result_box:
@@ -614,7 +616,7 @@ class GitClient:
         args = [
             "blame",
             "-L",
-            "{},{}".format(line_no, line_no),
+            f"{line_no},{line_no}",
             "--porcelain",
         ]
         args.extend(blame_args)
@@ -661,7 +663,7 @@ class GitClient:
         if rc != 0:
             raise GitError(
                 meta_err.decode("utf-8", errors="replace").strip()
-                or "Failed to inspect commit {}".format(commit_hash[:8])
+                or f"Failed to inspect commit {commit_hash[:8]}"
             )
 
         meta_text = meta_out.decode("utf-8", errors="replace")
@@ -796,7 +798,7 @@ class GitClient:
         if rc != 0 and not truncated:
             raise GitError(
                 err.decode("utf-8", errors="replace").strip()
-                or "Failed to fetch diff for {}".format(commit_hash[:8])
+                or f"Failed to fetch diff for {commit_hash[:8]}"
             )
 
         content = out.decode("utf-8", errors="replace")
@@ -804,17 +806,17 @@ class GitClient:
             content += (
                 "\n\n"
                 "# ============================================================\n"
-                "# [InlineGitBlame] Diff truncated at {} bytes.\n"
+                f"# [InlineGitBlame] Diff truncated at {max_bytes} bytes.\n"
                 "# Increase `max_diff_bytes` in InlineGitBlame.sublime-settings\n"
                 "# if you need to view larger diffs.\n"
                 "# ============================================================\n"
-            ).format(max_bytes)
+            )
 
         short = commit_hash[:8]
         if rel_path:
-            title = "Diff: {} ({})".format(short, os.path.basename(rel_path))
+            title = f"Diff: {short} ({os.path.basename(rel_path)})"
         else:
-            title = "Diff: {}".format(short)
+            title = f"Diff: {short}"
 
         return DiffResult(
             title=title,
@@ -867,14 +869,12 @@ class GitClient:
         if rc != 0 and not truncated:
             raise GitError(
                 err.decode("utf-8", errors="replace").strip()
-                or "Failed to fetch patch for {}".format(rel_path)
+                or f"Failed to fetch patch for {rel_path}"
             )
 
         patch = out.decode("utf-8", errors="replace").lstrip("\r\n")
         if truncated:
-            patch += (
-                "\n# [InlineGitBlame] File diff truncated at {} bytes.\n"
-            ).format(max_bytes)
+            patch += f"\n# [InlineGitBlame] File diff truncated at {max_bytes} bytes.\n"
         if not patch.strip():
             patch = "(No textual diff for this file)\n"
         elif not patch.endswith("\n"):
@@ -995,16 +995,12 @@ class GitClient:
 
         content = out.decode("utf-8", errors="replace")
         if truncated:
-            content += "\n\n# [InlineGitBlame] Working diff truncated at {} bytes.\n".format(
-                max_bytes
-            )
+            content += f"\n\n# [InlineGitBlame] Working diff truncated at {max_bytes} bytes.\n"
         if not content.strip():
-            content = "# No saved git diff for {} (changes may exist only in unsaved buffer).\n".format(
-                rel_path
-            )
+            content = f"# No saved git diff for {rel_path} (changes may exist only in unsaved buffer).\n"
 
         return DiffResult(
-            title="Working Diff: {}".format(os.path.basename(rel_path)),
+            title=f"Working Diff: {os.path.basename(rel_path)}",
             content=content,
             truncated=truncated,
             commit_hash="WORKTREE",

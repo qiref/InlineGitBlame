@@ -19,6 +19,10 @@
         "args": { "short": false }
     },
     {
+        "caption": "Inline Git Blame: Set Display Mode",
+        "command": "inline_git_blame_set_display_mode"
+    },
+    {
         "caption": "Inline Git Blame: Toggle Globally",
         "command": "inline_git_blame_toggle"
     },

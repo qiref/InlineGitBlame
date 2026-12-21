@@ -1,5 +1,7 @@
 """Collapsible Commit Diff view document builder and inline action renderers."""
 
+from __future__ import annotations
+
 from dataclasses import dataclass, field
 from typing import Dict, List, Optional, Set, Tuple
 
@@ -44,7 +46,7 @@ def _format_file_stats(change: FileChange) -> str:
     if change.is_binary:
         return "(binary)"
     if change.insertions is not None and change.deletions is not None:
-        return "(+{} -{})".format(change.insertions, change.deletions)
+        return f"(+{change.insertions} -{change.deletions})"
     return ""
 
 
@@ -58,14 +60,14 @@ def _format_file_header(change: FileChange, is_expanded: bool, is_loading: bool)
 
     status = (change.status or "M")[0].upper()
     if change.old_path:
-        path_display = "{} -> {}".format(change.old_path, change.path)
+        path_display = f"{change.old_path} -> {change.path}"
     else:
         path_display = change.path
 
     stats = _format_file_stats(change)
     if stats:
-        return "{} {}  {}  {}".format(marker, status, path_display, stats)
-    return "{} {}  {}".format(marker, status, path_display)
+        return f"{marker} {status}  {path_display}  {stats}"
+    return f"{marker} {status}  {path_display}"
 
 
 def build_commit_document(
@@ -76,38 +78,35 @@ def build_commit_document(
     detail = session.detail
     lines: List[str] = []
 
-    lines.append("Commit: {}".format(detail.commit_hash))
-    author_line = "Author: {}".format(detail.author or "Unknown")
+    lines.append(f"Commit: {detail.commit_hash}")
+    author_line = f"Author: {detail.author or 'Unknown'}"
     if detail.author_mail:
-        author_line += " <{}>".format(detail.author_mail)
+        author_line += f" <{detail.author_mail}>"
     lines.append(author_line)
 
     date_str = format_timestamp(detail.author_time, date_format)
     if detail.author_tz:
-        date_str = "{} {}".format(date_str, detail.author_tz)
-    lines.append("Date:   {}".format(date_str))
+        date_str = f"{date_str} {detail.author_tz}"
+    lines.append(f"Date:   {date_str}")
 
     if len(detail.parents) > 1:
-        lines.append("Merge:  {}".format(" ".join(p[:8] for p in detail.parents)))
+        parent_hashes = " ".join(p[:8] for p in detail.parents)
+        lines.append(f"Merge:  {parent_hashes}")
 
     lines.append("")
     # Indent commit message by 4 spaces (like `git show`) so lines starting with `- `
     # or `+ ` inside commit messages are never mis-highlighted as diff hunks.
-    lines.append("    {}".format(detail.subject or "(no commit message)"))
+    lines.append(f"    {detail.subject or '(no commit message)'}")
     if detail.body.strip():
         lines.append("")
         for body_line in detail.body.strip().splitlines():
-            lines.append("    {}".format(body_line) if body_line.strip() else "")
+            lines.append(f"    {body_line}" if body_line.strip() else "")
 
     lines.append("")
     lines.append(_SEPARATOR)
     toolbar_line = len(lines)
     lines.append(
-        "Changed Files ({})  +{} -{}".format(
-            detail.total_files,
-            detail.total_insertions,
-            detail.total_deletions,
-        )
+        f"Changed Files ({detail.total_files})  +{detail.total_insertions} -{detail.total_deletions}"
     )
     lines.append(_SEPARATOR)
     lines.append("")
@@ -131,7 +130,7 @@ def build_commit_document(
                 err = session.errors.get(idx)
                 patch = session.patches.get(idx)
                 if err:
-                    lines.append("    [Error] {}".format(err))
+                    lines.append(f"    [Error] {err}")
                     end_row = len(lines) - 1
                     lines.append("")
                 elif patch:
@@ -190,20 +189,20 @@ def render_toolbar_phantom(
     return (
         '<body id="igb-commit-toolbar">'
         "<style>"
-        "body {{ margin: 0; padding: 0; }}"
-        "span.wrap {{ {font_css} font-size: 0.92rem; padding-left: 16px; }}"
-        "a.btn {{ text-decoration: none; color: var(--bluish);"
+        "body { margin: 0; padding: 0; }"
+        f"span.wrap {{ {font_css} font-size: 0.92rem; padding-left: 16px; }}"
+        "a.btn { text-decoration: none; color: var(--bluish);"
         " background-color: color(var(--bluish) alpha(0.14));"
-        " padding: 1px 7px; border-radius: 3px; }}"
-        "a.btn-subtle {{ text-decoration: none; color: color(var(--foreground) alpha(0.8));"
+        " padding: 1px 7px; border-radius: 3px; }"
+        "a.btn-subtle { text-decoration: none; color: color(var(--foreground) alpha(0.8));"
         " background-color: color(var(--foreground) alpha(0.08));"
-        " padding: 1px 7px; border-radius: 3px; }}"
-        "span.muted {{ color: color(var(--foreground) alpha(0.55)); font-style: italic; }}"
-        "span.ok {{ color: var(--greenish); font-weight: bold; }}"
+        " padding: 1px 7px; border-radius: 3px; }"
+        "span.muted { color: color(var(--foreground) alpha(0.55)); font-style: italic; }"
+        "span.ok { color: var(--greenish); font-weight: bold; }"
         "</style>"
-        '<span class="wrap">{actions}</span>'
+        f'<span class="wrap">{actions_html}</span>'
         "</body>"
-    ).format(font_css=font_css, actions=actions_html)
+    )
 
 
 def render_file_action_phantom(
@@ -220,26 +219,26 @@ def render_file_action_phantom(
         toggle_label = "Collapse" if is_expanded else "Expand"
         toggle_cls = "btn-active" if is_expanded else "btn"
         inner = (
-            '<a class="{cls}" href="action:toggle:{idx}">{label}</a> '
-            '<a class="btn-subtle" href="action:open_tab:{idx}">Open Tab</a>'
-        ).format(cls=toggle_cls, idx=file_idx, label=toggle_label)
+            f'<a class="{toggle_cls}" href="action:toggle:{file_idx}">{toggle_label}</a> '
+            f'<a class="btn-subtle" href="action:open_tab:{file_idx}">Open Tab</a>'
+        )
 
     return (
         '<body id="igb-file-actions">'
         "<style>"
-        "body {{ margin: 0; padding: 0; }}"
-        "span.wrap {{ {font_css} font-size: 0.9rem; padding-left: 14px; }}"
-        "a.btn {{ text-decoration: none; color: var(--bluish);"
+        "body { margin: 0; padding: 0; }"
+        f"span.wrap {{ {font_css} font-size: 0.9rem; padding-left: 14px; }}"
+        "a.btn { text-decoration: none; color: var(--bluish);"
         " background-color: color(var(--bluish) alpha(0.12));"
-        " padding: 0px 6px; border-radius: 3px; }}"
-        "a.btn-active {{ text-decoration: none; color: var(--yellowish);"
+        " padding: 0px 6px; border-radius: 3px; }"
+        "a.btn-active { text-decoration: none; color: var(--yellowish);"
         " background-color: color(var(--yellowish) alpha(0.14));"
-        " padding: 0px 6px; border-radius: 3px; }}"
-        "a.btn-subtle {{ text-decoration: none; color: color(var(--foreground) alpha(0.72));"
+        " padding: 0px 6px; border-radius: 3px; }"
+        "a.btn-subtle { text-decoration: none; color: color(var(--foreground) alpha(0.72));"
         " background-color: color(var(--foreground) alpha(0.08));"
-        " padding: 0px 6px; border-radius: 3px; }}"
-        "span.muted {{ color: color(var(--foreground) alpha(0.55)); font-style: italic; }}"
+        " padding: 0px 6px; border-radius: 3px; }"
+        "span.muted { color: color(var(--foreground) alpha(0.55)); font-style: italic; }"
         "</style>"
-        '<span class="wrap">{inner}</span>'
+        f'<span class="wrap">{inner}</span>'
         "</body>"
-    ).format(font_css=font_css, inner=inner)
+    )

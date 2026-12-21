@@ -1,5 +1,7 @@
 """Thread-safe bounded LRU + TTL cache."""
 
+from __future__ import annotations
+
 import threading
 import time
 from collections import OrderedDict
@@ -22,7 +24,7 @@ class TTLLRUCache(Generic[K, V]):
         self._max_size = max_size
         self._default_ttl = float(default_ttl)
         self._lock = threading.RLock()
-        self._data: "OrderedDict[K, Tuple[float, V]]" = OrderedDict()
+        self._data: OrderedDict[K, Tuple[float, V]] = OrderedDict()
 
     def get(self, key: K, default: Any = None) -> Any:
         found, value = self.lookup(key)

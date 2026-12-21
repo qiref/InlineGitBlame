@@ -1,5 +1,7 @@
 """Formatting utilities for inline blame annotations and timestamps."""
 
+from __future__ import annotations
+
 import math
 import time
 import unicodedata
@@ -31,14 +33,14 @@ def format_relative_time(
     if diff < 60:
         return "just now"
     if diff < 3600:
-        return "{}m ago".format(diff // 60)
+        return f"{diff // 60}m ago"
     if diff < 86400:
-        return "{}h ago".format(diff // 3600)
+        return f"{diff // 3600}h ago"
     if diff < 86400 * 30:
-        return "{}d ago".format(diff // 86400)
+        return f"{diff // 86400}d ago"
     if diff < 86400 * 365:
-        return "{}mo ago".format(diff // (86400 * 30))
-    return "{}y ago".format(diff // (86400 * 365))
+        return f"{diff // (86400 * 30)}mo ago"
+    return f"{diff // (86400 * 365)}y ago"
 
 
 def format_timestamp(timestamp: int, fmt: str) -> str:
@@ -66,21 +68,17 @@ def format_display_time(
     return format_timestamp(timestamp, config.date_format)
 
 
-def format_inline_text(
+def _build_format_values(
     blame: BlameInfo,
     config: PluginConfig,
     now: Optional[float] = None,
-) -> str:
-    prefix = config.phantom_style.prefix
-    if blame.is_uncommitted:
-        return "{}{}".format(prefix, config.uncommitted_text)
-
+) -> _SafeFormatDict:
     rel_time = format_relative_time(blame.author_time, now=now)
     abs_date = format_timestamp(blame.author_time, config.date_format)
     display_time = format_display_time(blame.author_time, config, now=now)
     summary = truncate_text(blame.summary, config.max_summary_length)
 
-    values = _SafeFormatDict(
+    return _SafeFormatDict(
         author=blame.author or "Unknown",
         author_mail=blame.author_mail,
         time=display_time,
@@ -92,13 +90,48 @@ def format_inline_text(
         line=str(blame.line_no),
     )
 
-    template = config.inline_format or "{author}, {time} ({short_hash})"
-    try:
-        rendered = template.format_map(values)
-    except ValueError:
-        rendered = "{author}, {time} ({short_hash})".format_map(values)
 
-    return "{}{}".format(prefix, rendered)
+def _render_blame_template(
+    blame: BlameInfo,
+    template: str,
+    config: PluginConfig,
+    now: Optional[float] = None,
+) -> str:
+    values = _build_format_values(blame, config, now=now)
+    effective = template or "{author}, {time} ({short_hash})"
+    try:
+        return effective.format_map(values)
+    except ValueError:
+        return "{author}, {time} ({short_hash})".format_map(values)
+
+
+def format_inline_text(
+    blame: BlameInfo,
+    config: PluginConfig,
+    now: Optional[float] = None,
+) -> str:
+    prefix = config.phantom_style.prefix
+    if blame.is_uncommitted:
+        return f"{prefix}{config.uncommitted_text}"
+
+    rendered = _render_blame_template(blame, config.inline_format, config, now=now)
+    return f"{prefix}{rendered}"
+
+
+def format_status_bar_text(
+    blame: BlameInfo,
+    config: PluginConfig,
+    now: Optional[float] = None,
+) -> str:
+    """Format blame text for Sublime Text's status bar indicator."""
+    if blame.is_uncommitted:
+        return f"Git Blame: {config.uncommitted_text}"
+
+    if config.status_bar_format:
+        return _render_blame_template(blame, config.status_bar_format, config, now=now)
+
+    rendered = _render_blame_template(blame, config.inline_format, config, now=now)
+    return f"Git Blame: {rendered}"
 
 
 def estimate_display_columns(text: str) -> float:

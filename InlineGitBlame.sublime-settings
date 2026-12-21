@@ -1,6 +1,14 @@
 {
-    // Enable or disable inline git blame annotations globally.
+    // Enable or disable automatic git blame updates globally.
+    // Even when disabled, on-demand commands (such as `inline_git_blame_show_detail`) remain available.
     "enabled": true,
+
+    // Where to display automatic git blame annotations for the active line:
+    //   "inline"     - Inline ghost text at the end of the active line (default)
+    //   "status_bar" - Status bar only (hides inline ghost text)
+    //   "both"       - Both inline ghost text and status bar indicator
+    //   "none"       - Hide automatic annotations (trigger popups on demand via commands / key bindings)
+    "display_mode": "inline",
 
     // Inline ghost text template shown at the end of the active line.
     // Available placeholders:
@@ -16,6 +24,10 @@
     //
     // Minimalist default (author + timestamp + short hash):
     "inline_format": "{author}, {time} ({short_hash})",
+
+    // Optional template for the status bar indicator (uses the same placeholders as `inline_format`).
+    // Leaving this empty uses "Git Blame: " followed by `inline_format`.
+    "status_bar_format": "",
 
     // Text shown for uncommitted / newly modified lines.
     "uncommitted_text": "You, Uncommitted",

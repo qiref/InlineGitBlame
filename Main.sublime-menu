@@ -27,6 +27,31 @@
                             },
                             { "caption": "-" },
                             {
+                                "caption": "Display Mode",
+                                "children": [
+                                    {
+                                        "caption": "Inline",
+                                        "command": "inline_git_blame_set_display_mode",
+                                        "args": { "mode": "inline" }
+                                    },
+                                    {
+                                        "caption": "Status Bar Only",
+                                        "command": "inline_git_blame_set_display_mode",
+                                        "args": { "mode": "status_bar" }
+                                    },
+                                    {
+                                        "caption": "Inline + Status Bar",
+                                        "command": "inline_git_blame_set_display_mode",
+                                        "args": { "mode": "both" }
+                                    },
+                                    {
+                                        "caption": "None (On-Demand)",
+                                        "command": "inline_git_blame_set_display_mode",
+                                        "args": { "mode": "none" }
+                                    }
+                                ]
+                            },
+                            {
                                 "caption": "Toggle Globally",
                                 "command": "inline_git_blame_toggle"
                             }

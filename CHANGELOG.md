@@ -5,6 +5,27 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.1.0] - 2026-12-21
+
+### Added
+
+- Unified `display_mode` setting (`"inline"`, `"status_bar"`, `"both"`, `"none"`) with a first-class status-bar-only option (`"status_bar"`) and optional `status_bar_format` template, plus backward compatibility for `show_inline` and `show_in_status_bar`.
+- Command Palette & CLI command `Inline Git Blame: Set Display Mode` (`inline_git_blame_set_display_mode`) with an interactive `ListInputHandler` picker that persists the selected mode to user settings, along with a `Display Mode` submenu under `Preferences -> Package Settings -> InlineGitBlame`.
+
+### Changed
+
+- Added `from __future__ import annotations` across all plugin modules to defer type-hint evaluation at import time.
+- Adopted Python 3.8-compatible f-strings across core and controller modules for cleaner string formatting.
+- Placed the status bar indicator under key `"zz_inline_git_blame"` so it sorts to the rightmost position in Sublime Text's plugin status bar area (after Vim mode, LSP, and other shorter indicators).
+
+### Fixed
+
+- Suppressed inline phantoms on empty/whitespace-only lines (e.g. Vim `o`/`O` new lines) and fell back to the status bar when the caret touches EOF on a file without a trailing newline, preventing Sublime Text from shifting the caret past the inline blame text; also cleared visible inline phantoms synchronously on `on_modified` during typing.
+- Refreshed active views across all visible window split groups on settings reload so editing settings in split view updates visible code panes immediately.
+- Reset the runtime global toggle override when toggling back to match `enabled` or when `enabled` is changed in settings.
+- Guarded hover popups with actual rendered inline phantom state (`has_inline_phantom`) and skipped background blame queries when `display_mode` is `"none"`.
+- Improved `Inline Git Blame: Diagnostics` to report accurate `display_mode`, `has_phantom`, `status_bar_text`, `popup_visible`, and `live_status_bar_preview` values.
+
 ## [1.0.2] - 2026-12-18
 
 ### Changed
@@ -47,6 +68,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Production Git execution hardening: `GIT_OPTIONAL_LOCKS=0`, `GIT_TERMINAL_PROMPT=0`, `--no-ext-diff`, `--no-color`, `-c core.quotepath=false`, `-c log.showSignature=false`, cooperative request cancellation, dirty-buffer support via `--contents -`, filesystem repo-state cache invalidation, and byte-capped streaming diff reads.
 - Diagnostics command (`Inline Git Blame: Diagnostics`) and full cross-platform test suite (macOS, Linux, Windows).
 
+[1.1.0]: https://github.com/qiref/InlineGitBlame/compare/v1.0.2...v1.1.0
 [1.0.2]: https://github.com/qiref/InlineGitBlame/compare/v1.0.1...v1.0.2
 [1.0.1]: https://github.com/qiref/InlineGitBlame/compare/v1.0.0...v1.0.1
 [1.0.0]: https://github.com/qiref/InlineGitBlame/releases/tag/v1.0.0

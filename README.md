@@ -25,7 +25,7 @@ Full untruncated commit message with changed files collapsed by default — clic
 
 ## Features
 
-- **Inline Ghost Text Annotation**: Displays commit author, timestamp, and short hash at the end of the active line (`Author, YYYY-MM-DD HH:MM:SS (short_hash)`), automatically inheriting your global editor `font_face` and `font_size`.
+- **Inline Ghost Text & Optional Status Bar Mode**: Displays commit author, timestamp, and short hash at the end of the active line (`Author, YYYY-MM-DD HH:MM:SS (short_hash)`), automatically inheriting your global editor `font_face` and `font_size`. Prefer a distraction-free editor? Switch `"display_mode"` to `"status_bar"` (status bar only), `"both"`, or `"none"` (on-demand popups via key bindings / Command Palette).
 - **Wrap-Safe Layout**: Automatically fits or truncates the inline annotation when `word_wrap` is enabled so long lines never wrap onto a second visual line, falling back to the status bar when a line fills the entire wrap width.
 - **No-Scroll Commit Detail Popup**: Hover over the inline ghost text, click it, or run **Show Commit Details** to open a compact popup showing:
   - Commit short hash with one-click **Copy Hash** / **Copy Short**
@@ -86,8 +86,10 @@ Open the Command Palette and run **`Preferences: InlineGitBlame Settings`** (or 
 
 | Setting | Default | Description |
 | --- | --- | --- |
-| `enabled` | `true` | Enable or disable inline annotations globally |
+| `enabled` | `true` | Enable or disable automatic git blame updates globally (on-demand commands still work) |
+| `display_mode` | `"inline"` | Where to display automatic blame: `"inline"`, `"status_bar"` (status bar only), `"both"`, or `"none"` (on-demand only) |
 | `inline_format` | `"{author}, {time} ({short_hash})"` | Template for inline ghost text (`{author}`, `{author_mail}`, `{time}`, `{relative_time}`, `{date}`, `{short_hash}`, `{hash}`, `{summary}`, `{line}`) |
+| `status_bar_format` | `""` | Optional template for the status bar indicator (empty uses `"Git Blame: "` + `inline_format`) |
 | `uncommitted_text` | `"You, Uncommitted"` | Text shown for uncommitted / newly modified lines |
 | `time_format` | `"absolute"` | `"absolute"`, `"relative"`, or `"auto"` |
 | `date_format` | `"%Y-%m-%d %H:%M:%S"` | `strftime` format for inline timestamps |
@@ -110,6 +112,7 @@ Available via the Command Palette:
 - `Inline Git Blame: Open Commit Diff`
 - `Inline Git Blame: Open File Commit Diff`
 - `Inline Git Blame: Copy Commit Hash`
+- `Inline Git Blame: Set Display Mode` (interactive picker: `Inline`, `Status Bar Only`, `Inline + Status Bar`, `None (On-Demand)`)
 - `Inline Git Blame: Toggle Globally`
 - `Inline Git Blame: Toggle for Current View`
 - `Inline Git Blame: Refresh Cache`

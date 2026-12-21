@@ -1,5 +1,7 @@
 """MiniHTML rendering for inline phantoms and commit detail popups."""
 
+from __future__ import annotations
+
 import html
 from typing import List, Optional, Tuple
 
@@ -33,7 +35,7 @@ def build_font_family_css(font_face: str) -> str:
     """Build a sanitized MiniHTML font-family CSS declaration."""
     safe_face = _sanitize_font_face(font_face) if font_face else ""
     if safe_face:
-        return 'font-family: "{}", monospace;'.format(safe_face)
+        return f'font-family: "{safe_face}", monospace;'
     return "font-family: monospace;"
 
 
@@ -47,19 +49,13 @@ def render_inline_phantom(
     font_family_css = build_font_family_css(font_face)
     # 1rem in Sublime Text minihtml equals the active view's global font_size
     # and scales automatically with editor zoom.
-    font_size_css = "font-size: {};".format(style.font_size or "1rem")
+    font_size_css = f"font-size: {style.font_size or '1rem'};"
     base_css = (
-        "{font_family}"
-        "{font_size}"
-        "color: color(var(--foreground) alpha({opacity:.2f}));"
-        "font-style: {font_style};"
-        "padding-left: {padding}px;"
-    ).format(
-        font_family=font_family_css,
-        font_size=font_size_css,
-        opacity=style.opacity,
-        font_style=font_style,
-        padding=style.padding_left,
+        f"{font_family_css}"
+        f"{font_size_css}"
+        f"color: color(var(--foreground) alpha({style.opacity:.2f}));"
+        f"font-style: {font_style};"
+        f"padding-left: {style.padding_left}px;"
     )
 
     escaped = _esc(text)
@@ -67,22 +63,22 @@ def render_inline_phantom(
         return (
             '<body id="inline-git-blame">'
             "<style>"
-            "body {{ margin: 0; padding: 0; }}"
-            "a.igb-inline {{ {base_css} text-decoration: none; }}"
+            "body { margin: 0; padding: 0; }"
+            f"a.igb-inline {{ {base_css} text-decoration: none; }}"
             "</style>"
-            '<a class="igb-inline" href="action:show_detail">{text}</a>'
+            f'<a class="igb-inline" href="action:show_detail">{escaped}</a>'
             "</body>"
-        ).format(base_css=base_css, text=escaped)
+        )
 
     return (
         '<body id="inline-git-blame">'
         "<style>"
-        "body {{ margin: 0; padding: 0; }}"
-        "span.igb-inline {{ {base_css} }}"
+        "body { margin: 0; padding: 0; }"
+        f"span.igb-inline {{ {base_css} }}"
         "</style>"
-        '<span class="igb-inline">{text}</span>'
+        f'<span class="igb-inline">{escaped}</span>'
         "</body>"
-    ).format(base_css=base_css, text=escaped)
+    )
 
 
 _POPUP_STYLE_TEMPLATE = """
@@ -224,7 +220,7 @@ a.more-link {{
 def _status_css_class(status: str) -> str:
     code = (status or "M")[0].upper()
     if code in ("A", "M", "D", "R"):
-        return "st-{}".format(code)
+        return f"st-{code}"
     return "st-other"
 
 
@@ -237,10 +233,9 @@ def _render_file_row(
     st_cls = _status_css_class(change.status)
 
     if change.old_path:
-        display_path = "{} -&gt; {}".format(
-            _esc(truncate_path(change.old_path, max_cols=24)),
-            _esc(truncate_path(change.path, max_cols=28)),
-        )
+        old_disp = _esc(truncate_path(change.old_path, max_cols=24))
+        new_disp = _esc(truncate_path(change.path, max_cols=28))
+        display_path = f"{old_disp} -&gt; {new_disp}"
     else:
         display_path = _esc(truncate_path(change.path, max_cols=54))
 
@@ -254,25 +249,18 @@ def _render_file_row(
         stat_html = ' <span class="muted">(binary)</span>'
     elif change.insertions is not None and change.deletions is not None:
         stat_html = (
-            ' <span class="stats-add">+{ins}</span>'
-            ' <span class="stats-del">-{dels}</span>'
-        ).format(ins=change.insertions, dels=change.deletions)
+            f' <span class="stats-add">+{change.insertions}</span>'
+            f' <span class="stats-del">-{change.deletions}</span>'
+        )
     else:
         stat_html = ""
 
     return (
-        '<div class="{row_cls}">'
-        '<span class="{st_cls}">{status}</span> '
-        '<a class="file-link" href="action:file_diff_idx:{idx}">{path}</a>'
-        "{stat}"
+        f'<div class="{row_cls}">'
+        f'<span class="{st_cls}">{status_code}</span> '
+        f'<a class="file-link" href="action:file_diff_idx:{idx}">{display_path}</a>'
+        f"{stat_html}"
         "</div>"
-    ).format(
-        row_cls=row_cls,
-        st_cls=st_cls,
-        status=status_code,
-        idx=idx,
-        path=display_path,
-        stat=stat_html,
     )
 
 
@@ -315,18 +303,18 @@ def render_commit_popup(
     if blame.is_uncommitted:
         return (
             '<body id="inline-git-blame-popup">'
-            "<style>{style}</style>"
+            f"<style>{popup_style}</style>"
             '<div class="card">'
             '<div class="header">'
             '<span class="uncommitted-badge">Uncommitted Changes</span>'
             "</div>"
-            '<div class="meta">Line {line} has local modifications not yet committed.</div>'
+            f'<div class="meta">Line {blame.line_no} has local modifications not yet committed.</div>'
             '<div class="actions">'
             '<a class="btn" href="action:working_diff">View Working Diff</a>'
             "</div>"
             "</div>"
             "</body>"
-        ).format(style=popup_style, line=blame.line_no)
+        )
 
     author = detail.author if detail else blame.author
     author_mail = detail.author_mail if detail else blame.author_mail
@@ -338,13 +326,13 @@ def render_commit_popup(
 
     merge_html = ""
     if detail and len(detail.parents) > 1:
-        merge_html = ' <span class="merge-badge">Merge ({})</span>'.format(len(detail.parents))
+        merge_html = f' <span class="merge-badge">Merge ({len(detail.parents)})</span>'
 
     copied_html = ""
     if copied_label:
-        copied_html = '<span class="copied-badge">&#10003; {}</span>'.format(_esc(copied_label))
+        copied_html = f'<span class="copied-badge">&#10003; {_esc(copied_label)}</span>'
 
-    mail_html = " &lt;{}&gt;".format(_esc(author_mail)) if author_mail else ""
+    mail_html = f" &lt;{_esc(author_mail)}&gt;" if author_mail else ""
 
     subject_preview = truncate_by_columns(subject or "(no commit message)", max_cols=110)
 
@@ -365,7 +353,7 @@ def render_commit_popup(
                 "Message truncated - open Commit Diff for full details</a></div>"
             )
         if parts:
-            body_html = '<div class="body-text">{}</div>'.format("".join(parts))
+            body_html = f'<div class="body-text">{"".join(parts)}</div>'
 
     files_section = ""
     if loading:
@@ -376,8 +364,8 @@ def render_commit_popup(
     elif error:
         files_section = (
             '<div class="divider"></div>'
-            '<div class="error">{}</div>'
-        ).format(_esc(error))
+            f'<div class="error">{_esc(error)}</div>'
+        )
     elif detail:
         displayed = _select_popup_files(
             detail.files,
@@ -392,56 +380,46 @@ def render_commit_popup(
         if remaining > 0:
             rows.append(
                 '<div><a class="more-link" href="action:commit_diff">'
-                "... and {} more file(s) - open Commit Diff</a></div>".format(remaining)
+                f"... and {remaining} more file(s) - open Commit Diff</a></div>"
             )
+        rows_html = "".join(rows)
         files_section = (
             '<div class="divider"></div>'
             '<div class="section-title">'
-            "Changed Files ({total}) &nbsp;"
-            '<span class="stats-add">+{ins}</span> '
-            '<span class="stats-del">-{dels}</span>'
+            f"Changed Files ({detail.total_files}) &nbsp;"
+            f'<span class="stats-add">+{detail.total_insertions}</span> '
+            f'<span class="stats-del">-{detail.total_deletions}</span>'
             "</div>"
-            "{rows}"
-        ).format(
-            total=detail.total_files,
-            ins=detail.total_insertions,
-            dels=detail.total_deletions,
-            rows="".join(rows),
+            f"{rows_html}"
         )
+
+    short_hash_esc = _esc(blame.short_hash)
+    author_esc = _esc(author or "Unknown")
+    abs_time_esc = _esc(abs_time)
+    subject_esc = _esc(subject_preview)
 
     return (
         '<body id="inline-git-blame-popup">'
-        "<style>{style}</style>"
+        f"<style>{popup_style}</style>"
         '<div class="card">'
         '<div class="header">'
-        '<span class="hash-badge">{short_hash}</span>{merge_html} '
+        f'<span class="hash-badge">{short_hash_esc}</span>{merge_html} '
         '<a class="btn-subtle" href="action:copy_hash">Copy Hash</a> '
         '<a class="btn-subtle" href="action:copy_short_hash">Copy Short</a>'
-        "{copied_html}"
+        f"{copied_html}"
         "</div>"
         '<div class="meta">'
-        '<span class="author">{author}</span>{mail_html}<br>'
-        "{abs_time}"
+        f'<span class="author">{author_esc}</span>{mail_html}<br>'
+        f"{abs_time_esc}"
         "</div>"
         '<div class="divider"></div>'
-        '<div class="subject">{subject}</div>'
-        "{body_html}"
+        f'<div class="subject">{subject_esc}</div>'
+        f"{body_html}"
         '<div class="actions">'
         '<a class="btn" href="action:commit_diff">Open Commit Diff</a> '
         '<a class="btn" href="action:file_diff">Open File Diff</a>'
         "</div>"
-        "{files_section}"
+        f"{files_section}"
         "</div>"
         "</body>"
-    ).format(
-        style=popup_style,
-        short_hash=_esc(blame.short_hash),
-        merge_html=merge_html,
-        copied_html=copied_html,
-        author=_esc(author or "Unknown"),
-        mail_html=mail_html,
-        abs_time=_esc(abs_time),
-        subject=_esc(subject_preview),
-        body_html=body_html,
-        files_section=files_section,
     )

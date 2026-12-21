@@ -1,5 +1,7 @@
 """Sublime Text 4 plugin entry point for InlineGitBlame."""
 
+from __future__ import annotations
+
 import importlib
 import json
 import os
@@ -35,8 +37,12 @@ from .core.commit_view import (
     render_file_action_phantom,
     render_toolbar_phantom,
 )
-from .core.config import PhantomStyle, PluginConfig
-from .core.formatter import fit_inline_text_to_width, format_inline_text
+from .core.config import PhantomStyle, PluginConfig, normalize_display_mode
+from .core.formatter import (
+    fit_inline_text_to_width,
+    format_inline_text,
+    format_status_bar_text,
+)
 from .core.git_client import CancelToken, GitClient
 from .core.models import BlameInfo, CommitDetail, DiffResult
 from .core.renderer import render_commit_popup, render_inline_phantom
@@ -47,17 +53,28 @@ SETTINGS_CHANGE_KEY = "inline_git_blame_reload"
 PREFS_CHANGE_KEY = "inline_git_blame_prefs_reload"
 PHANTOM_KEY = "inline_git_blame_phantom"
 COMMIT_PHANTOM_KEY = "inline_git_blame_commit_actions"
-STATUS_KEY = "inline_git_blame_status"
+# Prefixed with "zz_" so Sublime Text places blame at the rightmost end of the plugin status bar zone,
+# keeping shorter indicators (e.g. Vim mode, LSP) stable on the left.
+STATUS_KEY = "zz_inline_git_blame"
 DIFF_VIEW_SETTING_KEY = "inline_git_blame_diff_key"
 COMMIT_VIEW_SETTING_KEY = "inline_git_blame_commit_view"
 DIFF_SYNTAX = "Packages/Diff/Diff.sublime-syntax"
+DISPLAY_MODE_OPTIONS = (
+    ("inline", "Inline", "Inline ghost text at the end of the active line"),
+    ("status_bar", "Status Bar Only", "Status bar indicator without inline ghost text"),
+    ("both", "Inline + Status Bar", "Show both inline ghost text and status bar indicator"),
+    ("none", "None (On-Demand)", "Hide automatic annotations; trigger popups via commands"),
+)
+_DISPLAY_MODE_LABELS = {key: label for key, label, _ in DISPLAY_MODE_OPTIONS}
 
 
 class _ViewState:
     __slots__ = (
         "phantom_set",
+        "has_inline_phantom",
         "seq",
         "last_key",
+        "last_eof_conflict",
         "active_cancel",
         "current_blame",
         "current_repo_root",
@@ -70,8 +87,10 @@ class _ViewState:
 
     def __init__(self) -> None:
         self.phantom_set: Optional[sublime.PhantomSet] = None
+        self.has_inline_phantom: bool = False
         self.seq: int = 0
         self.last_key: Optional[Tuple[str, int, int]] = None
+        self.last_eof_conflict: bool = False
         self.active_cancel: Optional[CancelToken] = None
         self.current_blame: Optional[BlameInfo] = None
         self.current_repo_root: Optional[str] = None
@@ -119,7 +138,7 @@ class BlameController:
 
     def _log(self, msg: str) -> None:
         if self._config.debug:
-            print("[InlineGitBlame] {}".format(msg))
+            print(f"[InlineGitBlame] {msg}")
 
     def start(self) -> None:
         self._settings = sublime.load_settings(SETTINGS_FILE)
@@ -207,12 +226,17 @@ class BlameController:
             self._settings = sublime.load_settings(SETTINGS_FILE)
         new_cfg = PluginConfig.from_getter(self._settings.get)
         with self._lock:
+            prev_enabled = self._config.enabled
             self._config = new_cfg
+            if new_cfg.enabled != prev_enabled:
+                self._global_enabled_override = None
             self._git.update_executable(new_cfg.git_executable)
 
-        self._log("Settings reloaded (enabled={}, format={!r})".format(
-            new_cfg.enabled, new_cfg.inline_format
-        ))
+        self._log(
+            f"Settings reloaded (enabled={new_cfg.enabled}, "
+            f"display_mode={new_cfg.display_mode!r}, "
+            f"format={new_cfg.inline_format!r})"
+        )
         self.refresh_all_active_views()
 
     def _get_state(self, view: sublime.View) -> _ViewState:
@@ -241,6 +265,27 @@ class BlameController:
             return self._global_enabled_override
         return self._config.enabled
 
+    def set_display_mode(self, mode: str) -> bool:
+        canonical = normalize_display_mode(mode)
+        if canonical is None:
+            sublime.status_message(f"InlineGitBlame: Invalid display_mode {mode!r}")
+            return False
+
+        if self._settings is None:
+            self._settings = sublime.load_settings(SETTINGS_FILE)
+
+        self._settings.set("display_mode", canonical)
+        if hasattr(self._settings, "erase"):
+            self._settings.erase("show_inline")
+            self._settings.erase("show_in_status_bar")
+        if hasattr(sublime, "save_settings"):
+            sublime.save_settings(SETTINGS_FILE)
+
+        self.reload_settings()
+        label = _DISPLAY_MODE_LABELS.get(canonical, canonical)
+        sublime.status_message(f"InlineGitBlame: Display mode set to {label}")
+        return True
+
     def toggle_global(self) -> bool:
         current = (
             self._global_enabled_override
@@ -248,7 +293,7 @@ class BlameController:
             else self._config.enabled
         )
         new_state = not current
-        self._global_enabled_override = new_state
+        self._global_enabled_override = None if new_state == self._config.enabled else new_state
         with self._lock:
             for st in self._views.values():
                 st.disabled_override = None
@@ -258,9 +303,8 @@ class BlameController:
         else:
             self.refresh_all_active_views()
 
-        sublime.status_message(
-            "InlineGitBlame: {}".format("Enabled" if new_state else "Disabled")
-        )
+        state_label = "Enabled" if new_state else "Disabled"
+        sublime.status_message(f"InlineGitBlame: {state_label}")
         return new_state
 
     def toggle_view(self, view: sublime.View) -> bool:
@@ -273,20 +317,35 @@ class BlameController:
         else:
             self.schedule_blame(view, force=True)
 
-        sublime.status_message(
-            "InlineGitBlame (current view): {}".format("Enabled" if new_state else "Disabled")
-        )
+        state_label = "Enabled" if new_state else "Disabled"
+        sublime.status_message(f"InlineGitBlame (current view): {state_label}")
         return new_state
 
+    def _has_automatic_display(self) -> bool:
+        return self._config.show_inline or self._config.show_in_status_bar
+
     def refresh_all_active_views(self) -> None:
+        seen_ids = set()
         for window in sublime.windows():
-            view = window.active_view()
-            if not view:
-                continue
-            if self.is_enabled_for_view(view):
-                self.schedule_blame(view, force=True)
-            else:
-                self.clear_view(view)
+            views = []
+            if hasattr(window, "num_groups") and hasattr(window, "active_view_in_group"):
+                for group in range(window.num_groups()):
+                    group_view = window.active_view_in_group(group)
+                    if group_view is not None:
+                        views.append(group_view)
+            active = window.active_view()
+            if active is not None:
+                views.append(active)
+
+            for view in views:
+                vid = view.id()
+                if vid in seen_ids:
+                    continue
+                seen_ids.add(vid)
+                if self.is_enabled_for_view(view) and self._has_automatic_display():
+                    self.schedule_blame(view, force=True)
+                else:
+                    self.clear_view(view)
 
     def clear_all_phantoms(self) -> None:
         phantom_sets = []
@@ -294,6 +353,8 @@ class BlameController:
             for state in self._views.values():
                 state.seq += 1
                 state.last_key = None
+                state.last_eof_conflict = False
+                state.has_inline_phantom = False
                 if state.active_cancel:
                     state.active_cancel.cancel()
                     state.active_cancel = None
@@ -319,6 +380,8 @@ class BlameController:
         with self._lock:
             state.seq += 1
             state.last_key = None
+            state.last_eof_conflict = False
+            state.has_inline_phantom = False
             if state.active_cancel:
                 state.active_cancel.cancel()
                 state.active_cancel = None
@@ -380,6 +443,55 @@ class BlameController:
         row, _ = view.rowcol(pt)
         return row + 1
 
+    def _get_line_region(self, view: sublime.View, line_no: int) -> Optional[sublime.Region]:
+        max_row, _ = view.rowcol(view.size())
+        if line_no - 1 > max_row:
+            return None
+        pt = view.text_point(line_no - 1, 0)
+        return view.line(pt)
+
+    def _is_blank_line(self, view: sublime.View, line_region: sublime.Region) -> bool:
+        # Sublime Text shifts the caret after a LAYOUT_INLINE phantom on empty lines
+        # (`line_start == line_end`), and whitespace-only newly opened lines (e.g. Vim `o`/`O`)
+        # should not display inline ghost text.
+        if line_region.empty():
+            return True
+        return not view.substr(line_region).strip()
+
+    def _has_eof_caret_conflict(self, view: sublime.View, line_region: sublime.Region) -> bool:
+        # Sublime Text shifts/stretches a caret touching `view.size()` past a LAYOUT_INLINE phantom
+        # on the final line when the file has no trailing newline (sublimehq/sublime_text#2871).
+        line_end = line_region.end()
+        if line_end != view.size():
+            return False
+        sel = view.sel()
+        if len(sel) != 1:
+            return False
+        region = sel[0]
+        return region.a == line_end or region.b == line_end
+
+    def clear_inline_phantom_immediately(self, view: sublime.View) -> None:
+        """Synchronously clear a visible inline phantom on edit so typed text never lands after it."""
+        if self._shutting_down or not view or not view.is_valid():
+            return
+        with self._lock:
+            state = self._views.get(view.id())
+            if state is None or not state.has_inline_phantom:
+                return
+            state.has_inline_phantom = False
+            state.last_key = None
+            state.last_eof_conflict = False
+            state.seq += 1
+            if state.active_cancel:
+                state.active_cancel.cancel()
+                state.active_cancel = None
+            ps = state.phantom_set
+        if ps is not None:
+            try:
+                ps.update([])
+            except Exception:
+                pass
+
     def on_selection_modified(self, view: sublime.View) -> None:
         self.schedule_blame(view, force=False)
 
@@ -387,13 +499,19 @@ class BlameController:
         self.schedule_blame(view, force=False)
 
     def on_hover(self, view: sublime.View, point: int, hover_zone: int) -> None:
-        if self._shutting_down or not self._config.show_popup_on_hover:
+        if self._shutting_down or not self._config.show_popup_on_hover or not self._config.show_inline:
             return
         if hover_zone not in (sublime.HOVER_MARGIN, sublime.HOVER_TEXT):
             return
         if not self.is_enabled_for_view(view) or not self.is_eligible_view(view):
             return
         if view.is_popup_visible():
+            return
+
+        state = self._get_state(view)
+        with self._lock:
+            has_phantom = state.has_inline_phantom
+        if not has_phantom:
             return
 
         active_line = self._get_single_cursor_line(view)
@@ -416,7 +534,11 @@ class BlameController:
         if self._shutting_down:
             return
 
-        if not self.is_enabled_for_view(view) or not self.is_eligible_view(view):
+        if (
+            not self.is_enabled_for_view(view)
+            or not self._has_automatic_display()
+            or not self.is_eligible_view(view)
+        ):
             self.clear_view(view)
             return
 
@@ -424,6 +546,22 @@ class BlameController:
         if line_no is None:
             self.clear_view(view)
             return
+
+        line_region = self._get_line_region(view, line_no)
+        if line_region is None:
+            self.clear_view(view)
+            return
+
+        is_blank = self._is_blank_line(view, line_region)
+        if is_blank and not self._config.show_in_status_bar:
+            self.clear_view(view)
+            return
+
+        eof_conflict = (
+            not is_blank
+            and self._config.show_inline
+            and self._has_eof_caret_conflict(view, line_region)
+        )
 
         file_path = view.file_name()
         if not file_path:
@@ -433,10 +571,12 @@ class BlameController:
 
         state = self._get_state(view)
         with self._lock:
-            if not force and state.last_key == key:
+            if not force and state.last_key == key and state.last_eof_conflict == eof_conflict:
                 return
             state.last_key = key
+            state.last_eof_conflict = eof_conflict
             state.seq += 1
+            state.has_inline_phantom = False
             seq = state.seq
             if state.active_cancel:
                 state.active_cancel.cancel()
@@ -532,7 +672,7 @@ class BlameController:
                 cancel_token=cancel_token,
             )
         except Exception as exc:
-            self._log("blame failed: {}".format(exc))
+            self._log(f"blame failed: {exc}")
             return
 
         if self._shutting_down or cancel_token.is_cancelled or blame is None:
@@ -625,17 +765,65 @@ class BlameController:
             state.current_detail = None
             state.current_detail_error = None
 
-            if state.phantom_set is None:
+            cfg = self._config
+            if cfg.show_inline and state.phantom_set is None:
                 state.phantom_set = sublime.PhantomSet(view, PHANTOM_KEY)
             ps = state.phantom_set
-            cfg = self._config
 
-        max_row, _ = view.rowcol(view.size())
-        if line_no - 1 > max_row:
+        status_text = format_status_bar_text(blame, cfg)
+
+        if not cfg.show_inline:
+            with self._lock:
+                state.has_inline_phantom = False
+            if ps is not None:
+                try:
+                    ps.update([])
+                except Exception:
+                    pass
+            if cfg.show_in_status_bar:
+                try:
+                    view.set_status(STATUS_KEY, status_text)
+                except Exception:
+                    pass
+            else:
+                try:
+                    view.erase_status(STATUS_KEY)
+                except Exception:
+                    pass
             return
 
-        pt = view.text_point(line_no - 1, 0)
-        line_region = view.line(pt)
+        assert ps is not None
+
+        line_region = self._get_line_region(view, line_no)
+        if line_region is None:
+            return
+
+        if self._is_blank_line(view, line_region):
+            with self._lock:
+                state.has_inline_phantom = False
+            ps.update([])
+            if cfg.show_in_status_bar:
+                try:
+                    view.set_status(STATUS_KEY, status_text)
+                except Exception:
+                    pass
+            else:
+                try:
+                    view.erase_status(STATUS_KEY)
+                except Exception:
+                    pass
+            return
+
+        if self._has_eof_caret_conflict(view, line_region):
+            with self._lock:
+                state.has_inline_phantom = False
+            ps.update([])
+            try:
+                view.set_status(STATUS_KEY, status_text)
+            except Exception:
+                pass
+            return
+
         line_start = line_region.begin()
         line_end = line_region.end()
 
@@ -665,17 +853,25 @@ class BlameController:
                 )
 
         if render_text is None:
+            with self._lock:
+                state.has_inline_phantom = False
             ps.update([])
             try:
-                view.set_status(STATUS_KEY, "Git Blame: {}".format(full_text))
+                view.set_status(STATUS_KEY, status_text)
             except Exception:
                 pass
             return
 
-        try:
-            view.erase_status(STATUS_KEY)
-        except Exception:
-            pass
+        if cfg.show_in_status_bar:
+            try:
+                view.set_status(STATUS_KEY, status_text)
+            except Exception:
+                pass
+        else:
+            try:
+                view.erase_status(STATUS_KEY)
+            except Exception:
+                pass
 
         content = render_inline_phantom(
             render_text,
@@ -690,6 +886,8 @@ class BlameController:
             on_navigate=lambda href: self._on_phantom_navigate(view, line_end, href),
         )
         ps.update([phantom])
+        with self._lock:
+            state.has_inline_phantom = True
 
     def _on_phantom_navigate(self, view: sublime.View, location: int, href: str) -> None:
         if href == "action:show_detail":
@@ -756,8 +954,9 @@ class BlameController:
                     timeout=cfg.git_timeout_seconds,
                 )
             except Exception as exc:
+                err_text = f"InlineGitBlame: {exc}"
                 sublime.set_timeout(
-                    lambda: sublime.status_message("InlineGitBlame: {}".format(exc)),
+                    lambda: sublime.status_message(err_text),
                     0,
                 )
                 return
@@ -923,7 +1122,7 @@ class BlameController:
 
         if href == "action:copy_hash":
             sublime.set_clipboard(blame.commit_hash)
-            sublime.status_message("InlineGitBlame: Copied {}".format(blame.commit_hash))
+            sublime.status_message(f"InlineGitBlame: Copied {blame.commit_hash}")
             if view.is_popup_visible():
                 view.update_popup(
                     render_commit_popup(
@@ -941,7 +1140,7 @@ class BlameController:
 
         if href == "action:copy_short_hash":
             sublime.set_clipboard(blame.short_hash)
-            sublime.status_message("InlineGitBlame: Copied {}".format(blame.short_hash))
+            sublime.status_message(f"InlineGitBlame: Copied {blame.short_hash}")
             if view.is_popup_visible():
                 view.update_popup(
                     render_commit_popup(
@@ -950,7 +1149,7 @@ class BlameController:
                         cfg,
                         loading=(active_detail is None and detail_error is None),
                         error=detail_error,
-                        copied_label="Copied {}".format(blame.short_hash),
+                        copied_label=f"Copied {blame.short_hash}",
                         current_file_rel=highlight_rel,
                         font_face=font_face,
                     )
@@ -1007,7 +1206,7 @@ class BlameController:
                 return
             val = blame.short_hash if short else blame.commit_hash
             sublime.set_clipboard(val)
-            sublime.status_message("InlineGitBlame: Copied {}".format(val))
+            sublime.status_message(f"InlineGitBlame: Copied {val}")
 
         self._resolve_current_blame_async(view, _copy)
 
@@ -1029,13 +1228,13 @@ class BlameController:
             self._open_collapsible_commit_view(window, repo_root, commit_hash)
             return
 
-        diff_key = "{}|{}|{}".format(repo_root, commit_hash, rel_path)
+        diff_key = f"{repo_root}|{commit_hash}|{rel_path}"
         existing = self._find_diff_view(window, diff_key)
         if existing is not None:
             window.focus_view(existing)
             return
 
-        sublime.status_message("InlineGitBlame: Loading diff for {}...".format(commit_hash[:8]))
+        sublime.status_message(f"InlineGitBlame: Loading diff for {commit_hash[:8]}...")
 
         def _worker() -> None:
             try:
@@ -1048,8 +1247,9 @@ class BlameController:
                     timeout=cfg.git_detail_timeout_seconds,
                 )
             except Exception as exc:
+                err_text = f"InlineGitBlame: {exc}"
                 sublime.set_timeout(
-                    lambda: sublime.status_message("InlineGitBlame: {}".format(exc)),
+                    lambda: sublime.status_message(err_text),
                     0,
                 )
                 return
@@ -1068,13 +1268,13 @@ class BlameController:
         commit_hash: str,
     ) -> None:
         cfg = self._config
-        diff_key = "{}|COMMIT|{}".format(repo_root, commit_hash)
+        diff_key = f"{repo_root}|COMMIT|{commit_hash}"
         existing = self._find_diff_view(window, diff_key)
         if existing is not None and self._get_commit_session(existing) is not None:
             window.focus_view(existing)
             return
 
-        sublime.status_message("InlineGitBlame: Loading commit {}...".format(commit_hash[:8]))
+        sublime.status_message(f"InlineGitBlame: Loading commit {commit_hash[:8]}...")
 
         def _worker() -> None:
             try:
@@ -1084,8 +1284,9 @@ class BlameController:
                     timeout=cfg.git_detail_timeout_seconds,
                 )
             except Exception as exc:
+                err_text = f"InlineGitBlame: {exc}"
                 sublime.set_timeout(
-                    lambda: sublime.status_message("InlineGitBlame: {}".format(exc)),
+                    lambda: sublime.status_message(err_text),
                     0,
                 )
                 return
@@ -1117,7 +1318,7 @@ class BlameController:
             window.focus_view(commit_view)
 
         commit_view.set_scratch(True)
-        commit_view.set_name("Commit: {}".format(detail.short_hash))
+        commit_view.set_name(f"Commit: {detail.short_hash}")
         commit_view.settings().set(DIFF_VIEW_SETTING_KEY, diff_key)
         commit_view.settings().set(COMMIT_VIEW_SETTING_KEY, True)
         commit_view.settings().set("word_wrap", False)
@@ -1136,10 +1337,8 @@ class BlameController:
 
         self._render_commit_view(commit_view, session, preserve_scroll=False)
         sublime.status_message(
-            "InlineGitBlame: Opened Commit {} ({} file(s), collapsed by default)".format(
-                detail.short_hash,
-                detail.total_files,
-            )
+            f"InlineGitBlame: Opened Commit {detail.short_hash} "
+            f"({detail.total_files} file(s), collapsed by default)"
         )
 
     def _render_commit_view(
@@ -1263,9 +1462,7 @@ class BlameController:
         if href == "action:copy_hash":
             sublime.set_clipboard(session.detail.commit_hash)
             session.copied_hash = True
-            sublime.status_message(
-                "InlineGitBlame: Copied {}".format(session.detail.commit_hash)
-            )
+            sublime.status_message(f"InlineGitBlame: Copied {session.detail.commit_hash}")
             self._render_commit_view(view, session, preserve_scroll=True)
             return
 
@@ -1426,9 +1623,8 @@ class BlameController:
             self._render_commit_view(view, session, preserve_scroll=True)
             if total > limit:
                 sublime.status_message(
-                    "InlineGitBlame: Expanded first {} of {} files (expand others individually).".format(
-                        limit, total
-                    )
+                    f"InlineGitBlame: Expanded first {limit} of {total} files "
+                    "(expand others individually)."
                 )
             return
 
@@ -1457,7 +1653,7 @@ class BlameController:
                     return
                 session.bulk_loading = False
                 if err_msg is not None:
-                    sublime.status_message("InlineGitBlame: {}".format(err_msg))
+                    sublime.status_message(f"InlineGitBlame: {err_msg}")
                 else:
                     for i in missing:
                         ch = session.detail.files[i]
@@ -1472,9 +1668,8 @@ class BlameController:
                     session.expanded.update(target_indices)
                     if total > limit:
                         sublime.status_message(
-                            "InlineGitBlame: Expanded first {} of {} files (expand others individually).".format(
-                                limit, total
-                            )
+                            f"InlineGitBlame: Expanded first {limit} of {total} files "
+                            "(expand others individually)."
                         )
                 self._render_commit_view(view, session, preserve_scroll=True)
 
@@ -1502,7 +1697,7 @@ class BlameController:
         if not window:
             return
         cfg = self._config
-        diff_key = "{}|WORKTREE|{}".format(repo_root, rel_path)
+        diff_key = f"{repo_root}|WORKTREE|{rel_path}"
 
         sublime.status_message("InlineGitBlame: Loading working diff...")
 
@@ -1515,8 +1710,9 @@ class BlameController:
                     timeout=cfg.git_detail_timeout_seconds,
                 )
             except Exception as exc:
+                err_text = f"InlineGitBlame: {exc}"
                 sublime.set_timeout(
-                    lambda: sublime.status_message("InlineGitBlame: {}".format(exc)),
+                    lambda: sublime.status_message(err_text),
                     0,
                 )
                 return
@@ -1566,7 +1762,7 @@ class BlameController:
         diff_view.sel().clear()
         diff_view.sel().add(sublime.Region(0, 0))
         diff_view.show(0)
-        sublime.status_message("InlineGitBlame: Opened {}".format(result.title))
+        sublime.status_message(f"InlineGitBlame: Opened {result.title}")
 
     def collect_diagnostics(self, view: Optional[sublime.View] = None) -> Dict[str, Any]:
         target_view = view
@@ -1582,8 +1778,12 @@ class BlameController:
             "sublime_version": sublime.version() if hasattr(sublime, "version") else "unknown",
             "git_executable": self._git.git_path,
             "enabled": self._config.enabled,
+            "display_mode": self._config.display_mode,
+            "show_inline": self._config.show_inline,
+            "show_in_status_bar": self._config.show_in_status_bar,
             "global_override": self._global_enabled_override,
             "inline_format": self._config.inline_format,
+            "status_bar_format": self._config.status_bar_format,
             "time_format": self._config.time_format,
             "date_format": self._config.date_format,
             "show_popup_on_hover": self._config.show_popup_on_hover,
@@ -1617,7 +1817,17 @@ class BlameController:
                     else None
                 ),
                 "line_no": line_no,
-                "has_phantom": bool(state.phantom_set),
+                "has_phantom": state.has_inline_phantom,
+                "status_bar_text": (
+                    target_view.get_status(STATUS_KEY)
+                    if hasattr(target_view, "get_status")
+                    else None
+                ),
+                "popup_visible": (
+                    target_view.is_popup_visible()
+                    if hasattr(target_view, "is_popup_visible")
+                    else None
+                ),
                 "current_blame_hash": state.current_blame.short_hash if state.current_blame else None,
                 "current_blame_author": state.current_blame.author if state.current_blame else None,
                 "current_repo_root": state.current_repo_root,
@@ -1631,6 +1841,9 @@ class BlameController:
                     view_info["live_blame_ms"] = round((time.monotonic() - t0) * 1000.0, 2)
                     view_info["live_blame_preview"] = (
                         format_inline_text(b, self._config) if b else None
+                    )
+                    view_info["live_status_bar_preview"] = (
+                        format_status_bar_text(b, self._config) if b else None
                     )
             info["active_view"] = view_info
 
@@ -1678,6 +1891,9 @@ class InlineGitBlameEventListener(sublime_plugin.EventListener):
     def on_selection_modified_async(self, view: sublime.View) -> None:
         get_controller().on_selection_modified(view)
 
+    def on_modified(self, view: sublime.View) -> None:
+        get_controller().clear_inline_phantom_immediately(view)
+
     def on_modified_async(self, view: sublime.View) -> None:
         get_controller().on_modified(view)
 
@@ -1702,6 +1918,64 @@ class InlineGitBlameSetViewContentCommand(sublime_plugin.TextCommand):
 
     def run(self, edit: sublime.Edit, content: str = "") -> None:
         self.view.replace(edit, sublime.Region(0, self.view.size()), content)
+
+
+class _DisplayModeInputHandler(sublime_plugin.ListInputHandler):
+    def __init__(self, current_mode: str) -> None:
+        self._current_mode = current_mode
+
+    def name(self) -> str:
+        return "mode"
+
+    def placeholder(self) -> str:
+        return "Select display mode"
+
+    def list_items(self) -> Tuple[Any, int]:
+        items = []
+        selected_idx = 0
+        for idx, (key, label, desc) in enumerate(DISPLAY_MODE_OPTIONS):
+            suffix = " (current)" if key == self._current_mode else ""
+            items.append((f"{label}{suffix} - {desc}", key))
+            if key == self._current_mode:
+                selected_idx = idx
+        return items, selected_idx
+
+
+class InlineGitBlameSetDisplayModeCommand(sublime_plugin.ApplicationCommand):
+    def input(self, args: Dict[str, Any]) -> Optional[sublime_plugin.ListInputHandler]:
+        if not args.get("mode"):
+            return _DisplayModeInputHandler(get_controller().config.display_mode)
+        return None
+
+    def is_checked(self, mode: Optional[str] = None) -> bool:
+        canonical = normalize_display_mode(mode)
+        if canonical is None:
+            return False
+        return get_controller().config.display_mode == canonical
+
+    def run(self, mode: Optional[str] = None) -> None:
+        if mode is not None:
+            get_controller().set_display_mode(mode)
+            return
+
+        window = sublime.active_window()
+        if not window or not hasattr(window, "show_quick_panel"):
+            return
+        current_mode = get_controller().config.display_mode
+        entries = [
+            [f"{label} (current)" if key == current_mode else label, desc]
+            for key, label, desc in DISPLAY_MODE_OPTIONS
+        ]
+        selected_idx = next(
+            (i for i, (key, _, _) in enumerate(DISPLAY_MODE_OPTIONS) if key == current_mode),
+            0,
+        )
+
+        def _on_done(choice: int) -> None:
+            if 0 <= choice < len(DISPLAY_MODE_OPTIONS):
+                get_controller().set_display_mode(DISPLAY_MODE_OPTIONS[choice][0])
+
+        window.show_quick_panel(entries, _on_done, selected_index=selected_idx)
 
 
 class InlineGitBlameToggleCommand(sublime_plugin.ApplicationCommand):

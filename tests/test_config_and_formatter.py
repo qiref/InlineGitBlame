@@ -11,6 +11,7 @@ from core.formatter import (
     format_display_time,
     format_inline_text,
     format_relative_time,
+    format_status_bar_text,
     format_timestamp,
     truncate_commit_body,
     truncate_path,
@@ -43,9 +44,15 @@ class TestConfigAndFormatter(unittest.TestCase):
         self.assertEqual(default_cfg.time_format, "absolute")
         self.assertEqual(default_cfg.date_format, "%Y-%m-%d %H:%M:%S")
         self.assertTrue(default_cfg.show_popup_on_hover)
+        self.assertEqual(default_cfg.display_mode, "inline")
+        self.assertTrue(default_cfg.show_inline)
+        self.assertFalse(default_cfg.show_in_status_bar)
+        self.assertEqual(default_cfg.status_bar_format, "")
 
         cfg = PluginConfig.from_dict({
             "enabled": "not-a-bool",
+            "display_mode": "status_bar",
+            "status_bar_format": "{author} ({short_hash})",
             "debounce_ms": -50,
             "git_timeout_seconds": 999,
             "time_format": "invalid",
@@ -57,6 +64,28 @@ class TestConfigAndFormatter(unittest.TestCase):
             "git_blame_args": ["-w", 123, "", "-M"],
         })
         self.assertTrue(cfg.enabled)
+        self.assertEqual(cfg.display_mode, "status_bar")
+        self.assertFalse(cfg.show_inline)
+        self.assertTrue(cfg.show_in_status_bar)
+        self.assertEqual(cfg.status_bar_format, "{author} ({short_hash})")
+
+        # Display mode variants and backward compatibility with legacy boolean keys
+        self.assertEqual(PluginConfig.from_dict({"display_mode": "status_bar_only"}).display_mode, "status_bar")
+        self.assertEqual(PluginConfig.from_dict({"display_mode": "both"}).display_mode, "both")
+        self.assertEqual(PluginConfig.from_dict({"display_mode": "none"}).display_mode, "none")
+        self.assertEqual(PluginConfig.from_dict({"display_mode": "unknown"}).display_mode, "inline")
+        self.assertEqual(PluginConfig.from_dict({"show_in_status_bar": True}).display_mode, "both")
+        self.assertEqual(PluginConfig.from_dict({"show_in_status_bar": "only"}).display_mode, "status_bar")
+        self.assertEqual(
+            PluginConfig.from_dict({"show_inline": False, "show_in_status_bar": True}).display_mode,
+            "status_bar",
+        )
+        self.assertEqual(PluginConfig.from_dict({"show_inline": False}).display_mode, "none")
+        # Explicit display_mode takes precedence over legacy show_in_status_bar
+        self.assertEqual(
+            PluginConfig.from_dict({"display_mode": "status_bar", "show_in_status_bar": True}).display_mode,
+            "status_bar",
+        )
         self.assertEqual(cfg.debounce_ms, 0)
         self.assertEqual(cfg.git_timeout_seconds, 30.0)
         self.assertEqual(cfg.time_format, "absolute")
@@ -113,6 +142,31 @@ class TestConfigAndFormatter(unittest.TestCase):
         cfg = PluginConfig(uncommitted_text="You, Uncommitted", phantom_style=PhantomStyle(prefix="> "))
         blame = _sample_blame(commit_hash=UNCOMMITTED_HASH)
         self.assertEqual(format_inline_text(blame, cfg), "> You, Uncommitted")
+        self.assertEqual(format_status_bar_text(blame, cfg), "Git Blame: You, Uncommitted")
+
+    def test_status_bar_format_default_and_custom(self):
+        now = 1700000000 + 3600
+        blame = _sample_blame()
+
+        # Default status bar format prefixes "Git Blame: " and omits phantom prefix
+        default_cfg = PluginConfig(
+            time_format="relative",
+            phantom_style=PhantomStyle(prefix="> "),
+        )
+        self.assertEqual(
+            format_status_bar_text(blame, default_cfg, now=now),
+            "Git Blame: Jane Doe, 1h ago (a1b2c3d4)",
+        )
+
+        # Custom status bar template
+        custom_cfg = PluginConfig(
+            time_format="relative",
+            status_bar_format="Blame: {author} [{short_hash}] {time}",
+        )
+        self.assertEqual(
+            format_status_bar_text(blame, custom_cfg, now=now),
+            "Blame: Jane Doe [a1b2c3d4] 1h ago",
+        )
 
     def test_truncate_text_and_timestamp(self):
         self.assertEqual(truncate_text("hello", 10), "hello")
@@ -205,8 +259,13 @@ class TestConfigAndFormatter(unittest.TestCase):
         self.assertEqual(settings_data["inline_format"], "{author}, {time} ({short_hash})")
         self.assertEqual(settings_data["time_format"], "absolute")
         self.assertEqual(settings_data["date_format"], "%Y-%m-%d %H:%M:%S")
+        self.assertEqual(settings_data["display_mode"], "inline")
+        self.assertEqual(settings_data["status_bar_format"], "")
         cfg = PluginConfig.from_dict(settings_data)
         self.assertTrue(cfg.enabled)
+        self.assertEqual(cfg.display_mode, "inline")
+        self.assertTrue(cfg.show_inline)
+        self.assertFalse(cfg.show_in_status_bar)
 
         # Verify no CJK characters exist in any plugin source, settings, menu, or README
         cjk_re = re.compile(r"[\u4e00-\u9fff]")

@@ -1,7 +1,9 @@
 """Typed configuration loader with validation and safe defaults."""
 
+from __future__ import annotations
+
 from dataclasses import dataclass, field
-from typing import Any, Callable, Mapping, Tuple
+from typing import Any, Callable, Mapping, Optional, Tuple
 
 
 def _as_bool(value: Any, default: bool) -> bool:
@@ -51,7 +53,7 @@ class PhantomStyle:
     prefix: str = ""
 
     @classmethod
-    def from_dict(cls, raw: Any) -> "PhantomStyle":
+    def from_dict(cls, raw: Any) -> PhantomStyle:
         if not isinstance(raw, Mapping):
             return cls()
         return cls(
@@ -63,10 +65,51 @@ class PhantomStyle:
         )
 
 
+VALID_DISPLAY_MODES: Tuple[str, ...] = ("inline", "status_bar", "both", "none")
+
+
+def normalize_display_mode(value: Any) -> Optional[str]:
+    if not isinstance(value, str):
+        return None
+    mode = value.strip().lower()
+    if mode == "status_bar_only":
+        return "status_bar"
+    if mode in VALID_DISPLAY_MODES:
+        return mode
+    return None
+
+
+def _resolve_display_mode(getter: Callable[[str, Any], Any]) -> str:
+    mode = normalize_display_mode(getter("display_mode", None))
+    if mode in ("status_bar", "both", "none"):
+        return mode
+
+    # Backward compatibility for legacy `show_inline` / `show_in_status_bar` settings
+    raw_inline = getter("show_inline", None)
+    raw_status_bar = getter("show_in_status_bar", None)
+    if isinstance(raw_status_bar, str) and raw_status_bar.strip().lower() in ("only", "status_bar", "status_bar_only"):
+        return "status_bar"
+
+    if isinstance(raw_inline, bool) or isinstance(raw_status_bar, bool):
+        show_inline = raw_inline if isinstance(raw_inline, bool) else True
+        show_sb = raw_status_bar if isinstance(raw_status_bar, bool) else False
+        if show_inline and show_sb:
+            return "both"
+        if show_sb:
+            return "status_bar"
+        if show_inline:
+            return "inline"
+        return "none"
+
+    return "inline"
+
+
 @dataclass(frozen=True)
 class PluginConfig:
     enabled: bool = True
+    display_mode: str = "inline"
     inline_format: str = "{author}, {time} ({short_hash})"
+    status_bar_format: str = ""
     uncommitted_text: str = "You, Uncommitted"
     time_format: str = "absolute"
     auto_absolute_after_days: int = 30
@@ -92,18 +135,28 @@ class PluginConfig:
     excluded_syntaxes: Tuple[str, ...] = ("Diff",)
     debug: bool = False
 
+    @property
+    def show_inline(self) -> bool:
+        return self.display_mode in ("inline", "both")
+
+    @property
+    def show_in_status_bar(self) -> bool:
+        return self.display_mode in ("status_bar", "both")
+
     @classmethod
-    def from_getter(cls, getter: Callable[[str, Any], Any]) -> "PluginConfig":
+    def from_getter(cls, getter: Callable[[str, Any], Any]) -> PluginConfig:
         time_format = _as_str(getter("time_format", "absolute"), "absolute").lower()
         if time_format not in ("absolute", "relative", "auto"):
             time_format = "absolute"
 
         return cls(
             enabled=_as_bool(getter("enabled", True), True),
+            display_mode=_resolve_display_mode(getter),
             inline_format=_as_str(
                 getter("inline_format", "{author}, {time} ({short_hash})"),
                 "{author}, {time} ({short_hash})",
             ),
+            status_bar_format=_as_str(getter("status_bar_format", ""), ""),
             uncommitted_text=_as_str(getter("uncommitted_text", "You, Uncommitted"), "You, Uncommitted"),
             time_format=time_format,
             auto_absolute_after_days=_as_int(getter("auto_absolute_after_days", 30), 30, 1, 3650),
@@ -152,5 +205,5 @@ class PluginConfig:
         )
 
     @classmethod
-    def from_dict(cls, data: Mapping[str, Any]) -> "PluginConfig":
+    def from_dict(cls, data: Mapping[str, Any]) -> PluginConfig:
         return cls.from_getter(data.get)
